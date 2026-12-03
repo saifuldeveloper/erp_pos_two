@@ -210,9 +210,12 @@
                         </div>
                         <div class="box_middle">
                             <div class="box_size">{{ @$entry['variant_size'] }}</div>
-                            <div class="box_qr_code"> <img
-                                    src="data:image/png;base64,{{ DNS2D::getBarcodePNG($entry['code'], 'QRCODE') }}"
-                                    alt="barcode" style="height:6mm; width:6mm"></div>
+                            <div class="box_qr_code">
+                                @if (!empty($entry['qrcode']))
+                                    <img src="data:image/png;base64,{{ $entry['qrcode'] }}"
+                                        alt="barcode" style="height:6mm; width:6mm">
+                                @endif
+                            </div>
                             <div class="box_price"><span>MRP</span><b style="font-size:17px">{{ @$entry['price'] }}</b>
                             </div>
                         </div>
@@ -225,8 +228,11 @@
                                 <div class="box_barcode_top_color"> {{ @$entry['varient_color'] }}</div>
                             </div>
 
-                            <img src="data:image/png;base64,{{ DNS1D::getBarcodePNG($entry['code'], 'C39') }}"
-                                alt="barcode" style="width: 95%;height: 8mm"><br>
+                            @if (!empty($entry['barcode']))
+                                <img src="data:image/png;base64,{{ $entry['barcode'] }}"
+                                    alt="barcode" style="width: 95%;height: 8mm">
+                            @endif
+                            <br>
 
                             <div class="footer" style="margin-top: -7px; font-size:18px;">
                                 <p class="shoe-id" style="font-size:16px;">{{ $entry['code'] }}</p>
@@ -242,8 +248,10 @@
                                     <span>{{ @$entry['variant_size'] }}</span>
                                 </div>
                                 <div class="shoe_qrcode">
-                                    <img src="data:image/png;base64,{{ DNS2D::getBarcodePNG($entry['code'], 'QRCODE') }}"
-                                        alt="barcode" style="height:5mm;">
+                                    @if (!empty($entry['qrcode']))
+                                        <img src="data:image/png;base64,{{ $entry['qrcode'] }}"
+                                            alt="barcode" style="height:5mm;">
+                                    @endif
                                 </div>
                                 <div class="shoe_price">MRP <b style="font-size: 17px;">{{ @$entry['price'] }}</b>
                                 </div>
@@ -254,8 +262,11 @@
 
                             </div>
                             <div class="shoe_barcode">
-                                <img src="data:image/png;base64,{{ DNS1D::getBarcodePNG($entry['code'], 'C39') }}"
-                                    alt="barcode" style="width: 95%;height: 5mm"><br>
+                                @if (!empty($entry['barcode']))
+                                    <img src="data:image/png;base64,{{ $entry['barcode'] }}"
+                                        alt="barcode" style="width: 95%;height: 5mm">
+                                @endif
+                                <br>
                             </div>
                             <div class="shoe_footer">
                                 <b>

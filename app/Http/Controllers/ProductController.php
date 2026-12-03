@@ -15,6 +15,7 @@ use App\Models\Warehouse;
 use App\Repositories\Contracts\ProductRepositoryInterface;
 use App\Services\ProductService;
 use DNS1D;
+use DNS2D;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -668,9 +669,9 @@ class ProductController extends Controller
 
     public function printBarcodePage(Request $request)
     {
-        $productCodes = $request->code;
+        $productCodes = (array) ($request->code ?? []);
         $products = [];
-        $print_qty = $request->qty;
+        $print_qty = $request->qty ?? [];
 
         [$lims_product_data, $lims_variant_data] = $this->productRepository->getProductsAndVariantsByCodes($productCodes);
         $all_products = $lims_product_data->concat($lims_variant_data);
@@ -679,12 +680,14 @@ class ProductController extends Controller
             $variant_id = $product_data->variant_id ?? '';
             $additional_price = $product_data->additional_price ?? 0;
             $qty = isset($print_qty[$key]) ? $print_qty[$key] : 1;
+            $code = (string) ($product_data->is_variant ? $product_data->item_code : $product_data->code);
 
             $product = [];
             $product['name'] = $product_data->name;
-            $product['code'] = $product_data->is_variant ? $product_data->item_code : $product_data->code;
+            $product['code'] = $code;
             $product['price'] = $product_data->price + $additional_price;
-            $product['barcode'] = DNS1D::getBarcodePNG($product_data->code, $product_data->barcode_symbology);
+            $product['barcode'] = $this->generateBarcodePngSafe($code, 'C128');
+            $product['qrcode'] = $this->generateQrPngSafe($code);
             $product['promotion_price'] = $product_data->promotion_price;
             $product['currency'] = config('currency');
             $product['currency_position'] = config('currency_position');
@@ -700,6 +703,56 @@ class ProductController extends Controller
         }
 
         return view('backend.product.print_page', compact('products'));
+    }
+
+    /**
+     * Safely generate a base64-encoded 1D barcode PNG, falling back to C128 when needed.
+     */
+    private function generateBarcodePngSafe(string $code, ?string $symbology = 'C128'): string
+    {
+        if ($code === '') {
+            return '';
+        }
+
+        $type = strtoupper(trim((string) ($symbology ?: 'C128')));
+        if ($type === 'C39' && preg_match('/[^0-9A-Za-z\-\.\$\/\+\%\* ]/', $code)) {
+            $type = 'C128';
+        }
+
+        try {
+            $png = DNS1D::getBarcodePNG($code, $type);
+            if ($png) {
+                return $png;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to C128 fallback
+        }
+
+        if ($type !== 'C128') {
+            try {
+                return (string) DNS1D::getBarcodePNG($code, 'C128');
+            } catch (\Throwable $e) {
+                return '';
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Safely generate a base64-encoded QR code PNG.
+     */
+    private function generateQrPngSafe(string $code): string
+    {
+        if ($code === '') {
+            return '';
+        }
+
+        try {
+            return (string) DNS2D::getBarcodePNG($code, 'QRCODE');
+        } catch (\Throwable $e) {
+            return '';
+        }
     }
 
     public function products()

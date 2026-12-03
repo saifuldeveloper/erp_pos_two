@@ -218,6 +218,27 @@ class AvijatryController extends Controller
                     return redirect()->route('invoices.index')->with('not_permitted', 'Invoice data is empty.');
                 }
 
+                // STRICT CHECK: Ensure Head Office saved size chart for every product in this invoice
+                foreach ($invoice['invoice_entries'] ?? [] as $entry) {
+                    $entrySizes = !empty($entry['invoice_sizes'])
+                        ? $entry['invoice_sizes']
+                        : (!empty($entry['shoe']['shoe_to_size'])
+                            ? collect($entry['shoe']['shoe_to_size'])
+                                ->where('reference_id', $invoice['id'])
+                                ->where('type', 'sale')
+                                ->all()
+                            : []);
+
+                    if (empty($entrySizes)) {
+                        $shoeCode = $entry['shoe']['code'] ?? 'Item';
+                        $errorMsg = "এই চালানে হেড অফিস (Main Software) থেকে সাইজ চার্ট সেভ করা হয়নি ({$shoeCode})! হেড অফিস সাইজ চার্ট সেভ না করা পর্যন্ত শোরুমে চালান রিসিভ/বিল করা সম্ভব নয়।";
+                        if ($request->ajax() || $request->wantsJson()) {
+                            return response()->json(['success' => false, 'message' => $errorMsg], 422);
+                        }
+                        return redirect()->back()->with('not_permitted', $errorMsg);
+                    }
+                }
+
                 // 1. Pre-process and download missing product images in parallel outside DB transaction
                 $imagesToDownload = [];
                 foreach ($invoice['invoice_entries'] ?? [] as $entry) {
@@ -301,8 +322,12 @@ class AvijatryController extends Controller
         $variant_value = [];
         $variant_value[0] = $color ? $color->name : 'Standard';
         $size = [];
-        if (!empty($shoe['shoe_to_size'])) {
-            foreach ($shoe['shoe_to_size'] as $shoeToSize) {
+        $sizesSource = !empty($shoe['inventory_sizes']) 
+            ? $shoe['inventory_sizes'] 
+            : (!empty($shoe['shoe_to_size']) ? $shoe['shoe_to_size'] : []);
+
+        if (!empty($sizesSource)) {
+            foreach ($sizesSource as $shoeToSize) {
                 if (!empty($shoeToSize['size']['name'])) {
                     $size[] = $shoeToSize['size']['name'];
                 }
@@ -461,26 +486,32 @@ class AvijatryController extends Controller
             $sentQtyArr = $request->sent_quantity[$shoeCode] ?? [];
 
             // A. Update variantStore
-            if (!empty($entry['shoe']['shoe_to_size'])) {
-                foreach ($entry['shoe']['shoe_to_size'] as $shoeToSize) {
-                    if ($shoeToSize['reference_id'] == $invoice['id'] &&
-                        strtolower((string)$shoeToSize['shoe_id']) == strtolower((string)$entry['shoe']['id']) &&
-                        $shoeToSize['type'] == 'sale') {
+            $entrySizes = !empty($entry['invoice_sizes'])
+                ? $entry['invoice_sizes']
+                : (!empty($entry['shoe']['shoe_to_size'])
+                    ? collect($entry['shoe']['shoe_to_size'])
+                        ->where('reference_id', $invoice['id'])
+                        ->where('type', 'sale')
+                        ->filter(fn($s) => strtolower((string)($s['shoe_id'] ?? '')) == strtolower((string)($entry['shoe']['id'] ?? '')))
+                        ->all()
+                    : []);
 
-                        $itemCode = $colorName . '/' . ($shoeToSize['size']['name'] ?? '') . '-' . $product->code;
-                        $productVariant = ProductVariant::where('item_code', $itemCode)->first();
+            if (!empty($entrySizes)) {
+                foreach ($entrySizes as $shoeToSize) {
+                    $sizeName = $shoeToSize['size']['name'] ?? '';
+                    $itemCode = $colorName . '/' . $sizeName . '-' . $product->code;
+                    $productVariant = ProductVariant::where('item_code', $itemCode)->first();
 
-                        $previous_received_qty = 0;
-                        if ($productVariant) {
-                            $previous_received_qty = (float)$purchase->productPurchases()
-                                ->where('product_id', $product->id)
-                                ->where('variant_id', $productVariant->variant_id)
-                                ->sum('recieved');
-                        }
-
-                        $this->variantStore($shoeToSize, $receivedQtyArr, $previous_received_qty, $entry['shoe']['color'] ?? $colorName, $product);
-                        $product->is_variant = 1;
+                    $previous_received_qty = 0;
+                    if ($productVariant) {
+                        $previous_received_qty = (float)$purchase->productPurchases()
+                            ->where('product_id', $product->id)
+                            ->where('variant_id', $productVariant->variant_id)
+                            ->sum('recieved');
                     }
+
+                    $this->variantStore($shoeToSize, $receivedQtyArr, $previous_received_qty, $entry['shoe']['color'] ?? $colorName, $product);
+                    $product->is_variant = 1;
                 }
             }
 

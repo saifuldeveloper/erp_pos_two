@@ -84,6 +84,10 @@ class LoginController extends Controller
 
         if(auth()->attempt(array($fieldType => $input['name'], 'password' => $input['password'])))
         {
+            if (!auth()->user()->isActive()) {
+                auth()->logout();
+                return redirect()->route('login')->with('error', 'Your account is not active. Please contact with admin.');
+            }
             setcookie('login_now', 1, time() + (86400 * 1), "/");
             return redirect('/dashboard');
         }

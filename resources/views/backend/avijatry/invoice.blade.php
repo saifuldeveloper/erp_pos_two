@@ -29,6 +29,34 @@
                 </div>
             </div>
             <br>
+            @php
+                $hasMissingSizes = false;
+                $missingShoeCodes = [];
+                foreach ($invoice['invoice_entries'] ?? [] as $ent) {
+                    $chkSizes = !empty($ent['invoice_sizes'])
+                        ? $ent['invoice_sizes']
+                        : (!empty($ent['shoe']['shoe_to_size'])
+                            ? collect($ent['shoe']['shoe_to_size'])
+                                ->where('reference_id', $invoice['id'])
+                                ->where('type', 'sale')
+                                ->all()
+                            : []);
+                    if (empty($chkSizes)) {
+                        $hasMissingSizes = true;
+                        $missingShoeCodes[] = $ent['shoe']['code'] ?? 'Item';
+                    }
+                }
+            @endphp
+
+            @if ($hasMissingSizes)
+                <div class="alert alert-danger font-weight-bold p-3 mb-3 text-center" style="font-size: 15px; border-radius: 8px;">
+                    <i class="fa fa-exclamation-triangle fa-lg mr-2"></i>
+                    <strong>সতর্কবার্তা:</strong> এই চালানে হেড অফিস (Main Software) থেকে কোনো সাইজ চার্ট সেভ করা হয়নি (জুতা: {{ implode(', ', $missingShoeCodes) }})!
+                    <br>
+                    হেড অফিস সাইজ চার্ট সেভ না করা পর্যন্ত শোরুমে এই চালান অনুমোদন বা রিসিভ করা যাবে না। অনুগ্রহ করে হেড অফিসে যোগাযোগ করে সাইজ চার্ট আপডেট করতে বলুন।
+                </div>
+            @endif
+
             <form id="invoiceApproveForm" action="{{ route('invoice.approve', $invoice['id']) }}" method="POST">
                 @csrf
                 <table class="table table-bordered product-purchase-list">
@@ -65,24 +93,31 @@
                                 <td><strong>{{ $key + 1 }}</strong></td>
                                 <td>{{ $entry['shoe']['code'] }} [{{ $entry['shoe']['code'] }}]</td>
                                 <td>{{ $entry['count'] }} Pair</td>
+                                @php
+                                    $sizesList = !empty($entry['invoice_sizes'])
+                                        ? $entry['invoice_sizes']
+                                        : collect($entry['shoe']['shoe_to_size'] ?? [])
+                                            ->where('reference_id', $entry['invoice_id'])
+                                            ->where('type', 'sale')
+                                            ->filter(function($s) use ($entry) {
+                                                return strtolower((string)($s['shoe_id'] ?? '')) == strtolower((string)($entry['shoe']['id'] ?? ''));
+                                            })
+                                            ->all();
+                                    $totalQty = !empty($sizesList) ? collect($sizesList)->sum('quantity') : ($entry['count'] ?? 0);
+                                @endphp
                                 <td>
-                                    <button type="button" class="btn btn-primary" data-toggle="modal"
-                                        data-target="#variantModal{{ $key }}">
-                                        Variant
-                                    </button>
+                                    @if (!empty($sizesList))
+                                        <button type="button" class="btn btn-primary" data-toggle="modal"
+                                            data-target="#variantModal{{ $key }}">
+                                            Variant
+                                        </button>
+                                    @else
+                                        <span class="badge badge-danger p-2" title="হেড অফিস থেকে সাইজ চার্ট সেভ করা হয়নি">সাইজ নেই</span>
+                                    @endif
                                 </td>
                                 <td>{{ $entry['shoe']['retail_price'] }}</td>
                                 <td>0(0%)</td>
                                 <td>0</td>
-                                {{-- <td>{{ $entry['shoe']['retail_price'] * ['count']  }}</td>
-                                 --}}
-                                {{-- <td>{{ $entry['shoe']['retail_price'] * $entry['count'] }}</td> --}}
-                                @php
-                                    $totalQty = collect($entry['shoe']['shoe_to_size'])
-                                        ->where('reference_id', $entry['invoice_id'])
-                                        ->where('type', 'sale')
-                                        ->sum('quantity');
-                                @endphp
                                 <td> {{ $entry['shoe']['retail_price'] * $totalQty }}</td>
 
 
@@ -112,66 +147,64 @@
                                                     <strong>Price</strong>
                                                 </div>
                                             </div>
-                                            @foreach ($entry['shoe']['shoe_to_size'] as $shoe_to_size)
-                                                @if (
-                                                    $shoe_to_size['reference_id'] == $entry['invoice_id'] &&
-                                                        $shoe_to_size['type'] == 'sale' &&
-                                                        strtolower($shoe_to_size['shoe_id']) == strtolower($entry['shoe']['id']))
-                                                    @php
-                                                        $pCode = 'A-' . $entry['shoe']['code'];
-                                                        $product = $products[$pCode] ?? App\Models\Product::where('code', $pCode)->first();
-                                                        if ($product) {
-                                                            $colorName = $entry['shoe']['color']['name'] ?? '';
-                                                            $expectedItemCode = $colorName ? ($colorName . '/' . $shoe_to_size['size']['name'] . '-' . $product->code) : ($shoe_to_size['size']['name'] . '-' . $product->code);
-                                                            $productVariant = $product->productVariants ? $product->productVariants->where('item_code', $expectedItemCode)->first() : null;
-                                                            if (!$productVariant) {
-                                                                $productVariant = App\Models\ProductVariant::where('item_code', $expectedItemCode)->first();
-                                                            }
-                                                            if (!$productVariant) {
-                                                                $fallbackCode = $shoe_to_size['size']['name'] . '-' . $product->code;
-                                                                $productVariant = App\Models\ProductVariant::where('item_code', $fallbackCode)->first();
-                                                            }
-                                                            if ($productVariant && $productPurchase) {
-                                                                $proPurchase = $productPurchase
-                                                                    ->where('variant_id', $productVariant->variant_id)
-                                                                    ->where('purchase_id', $purchase->id)
-                                                                    ->first();
-                                                            } else {
-                                                                $proPurchase = null;
-                                                            }
+                                            @foreach ($sizesList as $shoe_to_size)
+                                                @php
+                                                    $sizeName = is_array($shoe_to_size['size'] ?? null) 
+                                                        ? ($shoe_to_size['size']['name'] ?? '') 
+                                                        : (is_object($shoe_to_size['size'] ?? null) ? ($shoe_to_size['size']->name ?? '') : '');
+                                                    $pCode = 'A-' . $entry['shoe']['code'];
+                                                    $product = $products[$pCode] ?? App\Models\Product::where('code', $pCode)->first();
+                                                    if ($product) {
+                                                        $colorName = $entry['shoe']['color']['name'] ?? '';
+                                                        $expectedItemCode = $colorName ? ($colorName . '/' . $sizeName . '-' . $product->code) : ($sizeName . '-' . $product->code);
+                                                        $productVariant = $product->productVariants ? $product->productVariants->where('item_code', $expectedItemCode)->first() : null;
+                                                        if (!$productVariant) {
+                                                            $productVariant = App\Models\ProductVariant::where('item_code', $expectedItemCode)->first();
+                                                        }
+                                                        if (!$productVariant) {
+                                                            $fallbackCode = $sizeName . '-' . $product->code;
+                                                            $productVariant = App\Models\ProductVariant::where('item_code', $fallbackCode)->first();
+                                                        }
+                                                        if ($productVariant && $productPurchase) {
+                                                            $proPurchase = $productPurchase
+                                                                ->where('variant_id', $productVariant->variant_id)
+                                                                ->where('purchase_id', $purchase->id)
+                                                                ->first();
                                                         } else {
                                                             $proPurchase = null;
                                                         }
-                                                    @endphp
-                                                    <div class="row mt-2">
-                                                        <div class="col-md-3">
-                                                            {{ $shoe_to_size['size']['name'] }}
-                                                        </div>
-                                                        <div class="col-md-3">
-                                                            {{ $shoe_to_size['quantity'] }}
-                                                        </div>
-                                                        <div class="col-md-3">
-                                                            <input type="hidden"
-                                                                name="sent_quantity[{{ $entry['shoe']['code'] }}][{{ $shoe_to_size['size']['name'] }}]"
-                                                                value="{{ $shoe_to_size['quantity'] }}">
-                                                            <input type="number" step="any"
-                                                                name="received_quantity[{{ $entry['shoe']['code'] }}][{{ $shoe_to_size['size']['name'] }}]"
-                                                                class="form-control" required min="0"
-                                                                max="{{ $shoe_to_size['quantity'] }}"
-                                                                value="{{ $proPurchase ? $proPurchase->recieved : $shoe_to_size['quantity'] }}"
-                                                                onkeyup="calculateTotal()" onchange="calculateTotal()">
-                                                        </div>
-                                                        <div class="col-md-3">
-                                                            <input type="hidden"
-                                                                name="retail_price[{{ $entry['shoe']['code'] }}][{{ $shoe_to_size['size']['name'] }}]"
-                                                                value="{{ $entry['shoe']['retail_price'] }}">
-                                                            <input type="number" readonly step="any"
-                                                                name="price[{{ $entry['shoe']['code'] }}][{{ $shoe_to_size['size']['name'] }}]"
-                                                                class="form-control" required min="0"
-                                                                value="{{ $proPurchase ? $proPurchase->total : $entry['shoe']['retail_price'] * $shoe_to_size['quantity'] }}">
-                                                        </div>
+                                                    } else {
+                                                        $proPurchase = null;
+                                                    }
+                                                @endphp
+                                                <div class="row mt-2">
+                                                    <div class="col-md-3">
+                                                        {{ $sizeName }}
                                                     </div>
-                                                @endif
+                                                    <div class="col-md-3">
+                                                        {{ $shoe_to_size['quantity'] }}
+                                                    </div>
+                                                    <div class="col-md-3">
+                                                        <input type="hidden"
+                                                            name="sent_quantity[{{ $entry['shoe']['code'] }}][{{ $sizeName }}]"
+                                                            value="{{ $shoe_to_size['quantity'] }}">
+                                                        <input type="number" step="any"
+                                                            name="received_quantity[{{ $entry['shoe']['code'] }}][{{ $sizeName }}]"
+                                                            class="form-control" required min="0"
+                                                            max="{{ $shoe_to_size['quantity'] }}"
+                                                            value="{{ $proPurchase ? $proPurchase->recieved : $shoe_to_size['quantity'] }}"
+                                                            onkeyup="calculateTotal()" onchange="calculateTotal()">
+                                                    </div>
+                                                    <div class="col-md-3">
+                                                        <input type="hidden"
+                                                            name="retail_price[{{ $entry['shoe']['code'] }}][{{ $sizeName }}]"
+                                                            value="{{ $entry['shoe']['retail_price'] }}">
+                                                        <input type="number" readonly step="any"
+                                                            name="price[{{ $entry['shoe']['code'] }}][{{ $sizeName }}]"
+                                                            class="form-control" required min="0"
+                                                            value="{{ $proPurchase ? $proPurchase->total : $entry['shoe']['retail_price'] * $shoe_to_size['quantity'] }}">
+                                                    </div>
+                                                    </div>
                                             @endforeach
                                         </div>
                                         <div class="modal-footer">
@@ -263,10 +296,16 @@
                         </tr>
                         <tr class="text-center">
                             <td colspan="8">
-                                @if ($invoice['retail_store_status'] == 'Pending')
-                                    <button type="submit" class="btn btn-success">Approve</button>
+                                @if ($hasMissingSizes)
+                                    <button type="button" class="btn btn-secondary font-weight-bold" onclick="alert('সতর্কবার্তা: এই চালানে হেড অফিস সাইজ চার্ট সেভ করেনি। সাইজ চার্ট ছাড়া শোরুমে চালান রিসিভ/বিল করা যাবে না। অনুগ্রহ করে হেড অফিসে যোগাযোগ করুন।');">
+                                        <i class="fa fa-ban mr-1"></i> সাইজ চার্ট ছাড়া অনুমোদন বন্ধ
+                                    </button>
                                 @else
-                                    <button type="submit" class="btn btn-success">Update</button>
+                                    @if ($invoice['retail_store_status'] == 'Pending')
+                                        <button type="submit" class="btn btn-success">Approve</button>
+                                    @else
+                                        <button type="submit" class="btn btn-success">Update</button>
+                                    @endif
                                 @endif
                                 <a href="{{ route('invoices.index') }}" class="btn btn-danger">Back</a>
                             </td>

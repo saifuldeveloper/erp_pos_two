@@ -37,8 +37,11 @@ class HomeController extends Controller
 
     public function home()
     {
-        // return view('backend.home');
-        return redirect('dashboard');
+        if (Auth::check() && Auth::user()->isActive()) {
+            return redirect('dashboard');
+        }
+
+        return view('backend.home');
     }
 
     public function index()
