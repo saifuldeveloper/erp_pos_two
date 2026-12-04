@@ -49,23 +49,37 @@ class SettingService
      */
     public function clearApplicationCache(): void
     {
-        $this->cacheForget('biller_list');
-        $this->cacheForget('brand_list');
-        $this->cacheForget('category_list');
-        $this->cacheForget('coupon_list');
-        $this->cacheForget('customer_list');
-        $this->cacheForget('customer_group_list');
-        $this->cacheForget('product_list');
-        $this->cacheForget('product_list_with_variant');
-        $this->cacheForget('warehouse_list');
-        $this->cacheForget('tax_list');
-        $this->cacheForget('currency');
-        $this->cacheForget('general_setting');
-        $this->cacheForget('pos_setting');
-        $this->cacheForget('user_role');
-        $this->cacheForget('permissions');
-        $this->cacheForget('role_has_permissions');
-        $this->cacheForget('role_has_permissions_list');
+        $this->cacheForget([
+            'biller_list',
+            'brand_list',
+            'category_list',
+            'root_categories_list',
+            'coupon_list',
+            'customer_list',
+            'top_head_customers',
+            'customer_group_list',
+            'top_head_customer_groups',
+            'supplier_list',
+            'top_head_suppliers',
+            'top_head_users',
+            'expense_category_list',
+            'active_expense_categories',
+            'active_accounts_list',
+            'product_list',
+            'product_list_with_variant',
+            'alert_product_count',
+            'warehouse_list',
+            'active_warehouses_list',
+            'tax_list',
+            'currency',
+            'general_setting',
+            'pos_setting',
+            'user_role',
+            'permissions',
+            'all_permissions_list',
+            'role_has_permissions',
+            'role_has_permissions_list',
+        ]);
     }
 
     /**

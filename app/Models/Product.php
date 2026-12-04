@@ -3,10 +3,13 @@
 namespace App\Models;
 
 use App\Enums\ProductType;
+use App\Traits\ClearsModelCache;
 use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
+    use ClearsModelCache;
+
     public static function getNextId()
     {
         $last = self::where('id', 'not like', 'X-%')->orderByRaw('convert(conv(id, 16, 10), signed) desc')->first();
@@ -142,5 +145,25 @@ class Product extends Model
     public function isType(ProductType $type): bool
     {
         return $this->type === $type->value;
+    }
+
+    /**
+     * Invalidate product caches only when relevant attributes change.
+     */
+    public function cacheKeysToForget(string $event = 'saved'): array
+    {
+        $isFullFlush = $event === 'deleted' || $this->wasRecentlyCreated;
+        $keys = [];
+
+        if ($isFullFlush || $this->wasChanged(['name', 'code', 'image', 'is_batch', 'is_imei', 'is_variant', 'featured', 'is_active'])) {
+            $keys[] = 'product_list';
+            $keys[] = 'product_list_with_variant';
+        }
+
+        if ($isFullFlush || $this->wasChanged(['qty', 'alert_quantity', 'is_active'])) {
+            $keys[] = 'alert_product_count';
+        }
+
+        return $keys;
     }
 }

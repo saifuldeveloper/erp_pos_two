@@ -171,7 +171,7 @@ class WarehouseService
     public function deleteMultipleWarehouses(array $ids): bool
     {
         $result = $this->warehouseRepository->deactivateMultiple($ids);
-        $this->cacheForget('warehouse_list');
+        $this->cacheForget(['warehouse_list', 'active_warehouses_list']);
 
         return $result;
     }

@@ -174,7 +174,7 @@ class CustomerGroupService
     public function deleteMultipleCustomerGroups(array $ids): bool
     {
         $result = $this->customerGroupRepository->deactivateMultiple($ids);
-        $this->cacheForget('customer_group_list');
+        $this->cacheForget(['customer_group_list', 'top_head_customer_groups']);
 
         return $result;
     }

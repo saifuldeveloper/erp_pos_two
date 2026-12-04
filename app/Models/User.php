@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\ClearsModelCache;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Spatie\Permission\Traits\HasRoles;
@@ -10,6 +11,9 @@ class User extends Authenticatable
 {
     use Notifiable;
     use HasRoles;
+    use ClearsModelCache;
+
+    protected array $cacheKeys = ['top_head_users'];
 
     protected $fillable = [
         'name', 'email', 'password',"phone","company_name", "role_id", "biller_id", "warehouse_id", "is_active", "is_deleted"

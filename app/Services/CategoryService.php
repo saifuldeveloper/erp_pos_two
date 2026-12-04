@@ -194,7 +194,7 @@ class CategoryService
         }
 
         $category = $this->categoryRepository->create($input);
-        $this->cacheForget('category_list');
+        $this->forgetCategoryCache();
 
         return $category;
     }
@@ -232,7 +232,7 @@ class CategoryService
         }
 
         $this->categoryRepository->update($id, $input);
-        $this->cacheForget('category_list');
+        $this->forgetCategoryCache();
 
         return $this->categoryRepository->find($id);
     }
@@ -283,7 +283,7 @@ class CategoryService
         }
 
         fclose($handle);
-        $this->cacheForget('category_list');
+        $this->forgetCategoryCache();
     }
 
     /**
@@ -300,7 +300,7 @@ class CategoryService
             $this->fileDelete('images/category/icons/', $category->icon);
         }
 
-        $this->cacheForget('category_list');
+        $this->forgetCategoryCache();
         return true;
     }
 
@@ -318,8 +318,18 @@ class CategoryService
             $this->fileDelete('images/category/icons/', $category->icon);
         }
 
-        $this->cacheForget('category_list');
+        $this->forgetCategoryCache();
         return true;
+    }
+
+    /**
+     * Invalidate category-related cache keys.
+     *
+     * @return void
+     */
+    protected function forgetCategoryCache(): void
+    {
+        $this->cacheForget(['category_list', 'root_categories_list']);
     }
 
     /**

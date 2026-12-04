@@ -553,7 +553,7 @@ class CustomerService
     public function deleteMultipleCustomers(array $ids): bool
     {
         $result = $this->customerRepository->deactivateMultiple($ids);
-        $this->cacheForget('customer_list');
+        $this->cacheForget(['customer_list', 'top_head_customers']);
 
         return $result;
     }

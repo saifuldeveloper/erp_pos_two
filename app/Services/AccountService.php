@@ -10,11 +10,14 @@ use App\Models\Payroll;
 use App\Models\ReturnPurchase;
 use App\Models\Returns;
 use App\Repositories\Contracts\AccountRepositoryInterface;
+use App\Traits\CacheForget;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 class AccountService
 {
+    use CacheForget;
+
     protected AccountRepositoryInterface $accountRepository;
 
     /**
@@ -103,7 +106,10 @@ class AccountService
      */
     public function makeDefault($id): bool
     {
-        return $this->accountRepository->makeDefault($id);
+        $result = $this->accountRepository->makeDefault($id);
+        $this->cacheForget('active_accounts_list');
+
+        return $result;
     }
 
     /**

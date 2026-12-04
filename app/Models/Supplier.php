@@ -2,10 +2,15 @@
 
 namespace App\Models;
 
+use App\Traits\ClearsModelCache;
 use Illuminate\Database\Eloquent\Model;
 
 class Supplier extends Model
 {
+    use ClearsModelCache;
+
+    protected array $cacheKeys = ['supplier_list', 'top_head_suppliers'];
+
     protected $fillable = [
         "name",
         "image",

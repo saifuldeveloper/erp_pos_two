@@ -545,7 +545,7 @@ class SupplierService
         }
 
         $result = $this->supplierRepository->deactivateMultiple($ids);
-        $this->cacheForget('supplier_list');
+        $this->cacheForget(['supplier_list', 'top_head_suppliers']);
 
         return $result;
     }

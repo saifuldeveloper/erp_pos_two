@@ -149,7 +149,7 @@ class ExpenseCategoryService
     public function deleteMultipleCategories(array $ids): bool
     {
         $result = $this->expenseCategoryRepository->deactivateMultiple($ids);
-        $this->cacheForget('expense_category_list');
+        $this->cacheForget(['expense_category_list', 'active_expense_categories']);
 
         return $result;
     }
