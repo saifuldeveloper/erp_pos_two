@@ -17,7 +17,7 @@ class GiftCardController extends Controller
     public function __construct(GiftCardService $giftCardService)
     {
         $this->giftCardService = $giftCardService;
-        $this->middleware('check_permission:unit|gift_card')->only('index');
+        $this->middleware('check_permission:unit|gift_card')->only(['index', 'deleteBySelection']);
     }
 
     public function index()
@@ -55,6 +55,14 @@ class GiftCardController extends Controller
         $this->giftCardService->rechargeGiftCard($request->all());
 
         return redirect('gift_cards')->with('message', 'GiftCard recharged successfully');
+    }
+
+    public function deleteBySelection(Request $request)
+    {
+        $giftCardIds = $request['gift_cardIdArray'] ?? [];
+        $this->giftCardService->deleteMultipleGiftCards($giftCardIds);
+
+        return 'Gift Card deleted successfully!';
     }
 
     public function destroy($id)

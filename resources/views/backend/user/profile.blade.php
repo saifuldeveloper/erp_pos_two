@@ -27,30 +27,40 @@
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="form-group">
-                                    <label>{{trans('file.UserName')}} *</strong> </label>
-                                    <input type="text" name="name" value="{{$lims_user_data->name}}" required class="form-control" />
+                                    <label>{{trans('file.UserName')}} *</label>
+                                    <input type="text" name="name" value="{{ old('name', $lims_user_data->name) }}" required class="form-control" />
                                     @if($errors->has('name'))
-                                    <span>
+                                    <span class="text-danger">
                                        <strong>{{ $errors->first('name') }}</strong>
                                     </span>
                                     @endif
                                 </div>
                                 <div class="form-group">
-                                    <label>{{trans('file.Email')}} *</strong> </label>
-                                    <input type="email" name="email" value="{{$lims_user_data->email}}" required class="form-control">
+                                    <label>{{trans('file.Email')}} *</label>
+                                    <input type="email" name="email" value="{{ old('email', $lims_user_data->email) }}" required class="form-control">
                                     @if($errors->has('email'))
-                                    <span>
+                                    <span class="text-danger">
                                        <strong>{{ $errors->first('email') }}</strong>
                                     </span>
                                     @endif
                                 </div>
                                 <div class="form-group">
-                                    <label>{{trans('file.Phone Number')}} *</strong> </label>
-                                    <input type="text" name="phone" value="{{$lims_user_data->phone}}" required class="form-control" />
+                                    <label>{{trans('file.Phone Number')}} *</label>
+                                    <input type="text" name="phone" value="{{ old('phone', $lims_user_data->phone) }}" required class="form-control" />
+                                    @if($errors->has('phone'))
+                                    <span class="text-danger">
+                                       <strong>{{ $errors->first('phone') }}</strong>
+                                    </span>
+                                    @endif
                                 </div>
                                 <div class="form-group">
-                                    <label>{{trans('file.Company Name')}}</strong> </label>
-                                    <input type="text" name="company_name" value="{{$lims_user_data->company_name}}" class="form-control" />
+                                    <label>{{trans('file.Company Name')}}</label>
+                                    <input type="text" name="company_name" value="{{ old('company_name', $lims_user_data->company_name) }}" class="form-control" />
+                                    @if($errors->has('company_name'))
+                                    <span class="text-danger">
+                                       <strong>{{ $errors->first('company_name') }}</strong>
+                                    </span>
+                                    @endif
                                 </div>
                                 <div class="form-group">
                                     <input type="submit" value="{{trans('file.submit')}}" class="btn btn-primary">
@@ -68,20 +78,35 @@
                         <h4>{{trans('file.Change Password')}}</h4>
                     </div>
                     <div class="card-body">
-                        {!! Form::open(['route' => ['user.password', Auth::id()], 'method' => 'put']) !!}
+                        {!! Form::open(['route' => ['user.password', Auth::id()], 'method' => 'put', 'id' => 'change-password-form']) !!}
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="form-group">
-                                    <label>{{trans('file.Current Password')}} *</strong> </label>
+                                    <label>{{trans('file.Current Password')}} *</label>
                                     <input type="password" name="current_pass" required class="form-control" />
+                                    @if($errors->has('current_pass'))
+                                    <span class="text-danger">
+                                       <strong>{{ $errors->first('current_pass') }}</strong>
+                                    </span>
+                                    @endif
                                 </div>
                                 <div class="form-group">
-                                    <label>{{trans('file.New Password')}} *</strong> </label>
-                                    <input type="password" name="new_pass" required class="form-control">
+                                    <label>{{trans('file.New Password')}} *</label>
+                                    <input type="password" name="new_pass" minlength="4" required class="form-control">
+                                    @if($errors->has('new_pass'))
+                                    <span class="text-danger">
+                                       <strong>{{ $errors->first('new_pass') }}</strong>
+                                    </span>
+                                    @endif
                                 </div>
                                 <div class="form-group">
-                                    <label>{{trans('file.Confirm Password')}} *</strong> </label>
-                                    <input type="password" name="confirm_pass" id="confirm_pass" required class="form-control">
+                                    <label>{{trans('file.Confirm Password')}} *</label>
+                                    <input type="password" name="confirm_pass" id="confirm_pass" minlength="4" required class="form-control">
+                                    @if($errors->has('confirm_pass'))
+                                    <span class="text-danger">
+                                       <strong>{{ $errors->first('confirm_pass') }}</strong>
+                                    </span>
+                                    @endif
                                 </div>
                                 <div class="form-group">
                                     <div class="registrationFormAlert" id="divCheckPasswordMatch">
@@ -109,15 +134,32 @@
     $("ul#setting").addClass("show");
     $("ul#setting #user-menu").addClass("active");
 
+    function checkPasswordMatch() {
+        var newPass = $('input[name="new_pass"]').val();
+        var confirmPass = $('input[name="confirm_pass"]').val();
 
+        if (!confirmPass && !newPass) {
+            $("#divCheckPasswordMatch").html('');
+            return true;
+        }
+        if (newPass !== confirmPass) {
+            $("#divCheckPasswordMatch").html('<span class="text-danger">Password doesn\'t match!</span>');
+            return false;
+        }
+        $("#divCheckPasswordMatch").html('<span class="text-success">Password matches!</span>');
+        return true;
+    }
 
-    $('#confirm_pass').on('input', function(){
+    $('input[name="new_pass"], #confirm_pass').on('input', function(){
+        checkPasswordMatch();
+    });
 
-        if($('input[name="new_pass"]').val() != $('input[name="confirm_pass"]').val())
-            $("#divCheckPasswordMatch").html("Password doesn't match!");
-        else
-            $("#divCheckPasswordMatch").html("Password matches!");
-
+    $('#change-password-form').on('submit', function(e) {
+        if (!checkPasswordMatch()) {
+            e.preventDefault();
+            $('#confirm_pass').focus();
+            return false;
+        }
     });
 </script>
 @endpush

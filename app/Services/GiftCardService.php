@@ -165,4 +165,19 @@ class GiftCardService
 
         return (bool) $giftCard->save();
     }
+
+    /**
+     * Deactivate multiple gift cards by IDs.
+     *
+     * @param array $ids
+     * @return bool
+     */
+    public function deleteMultipleGiftCards(array $ids): bool
+    {
+        if (empty($ids)) {
+            return true;
+        }
+
+        return (bool) GiftCard::whereIn('id', $ids)->update(['is_active' => false]);
+    }
 }

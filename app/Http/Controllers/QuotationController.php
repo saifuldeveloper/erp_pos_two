@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Enums\ProductType;
 use App\Http\Requests\Quotation\StoreQuotationRequest;
 use App\Http\Requests\Quotation\UpdateQuotationRequest;
+use App\Mail\QuotationDetails;
 use App\Models\Biller;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
+use App\Models\MailSetting;
 use App\Models\PosSetting;
 use App\Models\Product;
 use App\Models\ProductBatch;
@@ -17,13 +19,18 @@ use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Models\Tax;
 use App\Models\Unit;
+use App\Models\Variant;
 use App\Models\Warehouse;
 use App\Repositories\Contracts\QuotationRepositoryInterface;
 use App\Services\QuotationService;
+use App\Traits\MailInfo;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
 
 class QuotationController extends Controller
 {
+    use MailInfo;
+
     protected QuotationService $quotationService;
     protected QuotationRepositoryInterface $quotationRepository;
 
@@ -31,7 +38,7 @@ class QuotationController extends Controller
     {
         $this->quotationService = $quotationService;
         $this->quotationRepository = $quotationRepository;
-        $this->middleware('check_permission:quotes-index')->only(['index', 'quotationData', 'productQuotationData']);
+        $this->middleware('check_permission:quotes-index')->only(['index', 'quotationData', 'productQuotationData', 'sendMail']);
         $this->middleware('check_permission:quotes-add')->only(['create', 'store', 'createSale', 'createPurchase']);
         $this->middleware('check_permission:quotes-edit')->only(['edit', 'update']);
         $this->middleware('check_permission:quotes-delete')->only(['destroy', 'deleteBySelection']);
@@ -345,6 +352,61 @@ class QuotationController extends Controller
         $all_taxes = $lims_tax_list;
 
         return view('backend.quotation.create_purchase', compact('lims_product_list_without_variant', 'lims_product_list_with_variant', 'lims_supplier_list', 'lims_warehouse_list', 'lims_tax_list', 'lims_quotation_data', 'lims_product_quotation_data', 'all_units', 'all_taxes'));
+    }
+
+    public function sendMail(Request $request)
+    {
+        $data = $request->all();
+        $lims_quotation_data = Quotation::findOrFail($data['quotation_id']);
+        $lims_product_quotation_data = ProductQuotation::where('quotation_id', $lims_quotation_data->id)->get();
+        $lims_customer_data = Customer::find($lims_quotation_data->customer_id);
+        $mail_setting = MailSetting::latest()->first();
+
+        if (!$mail_setting) {
+            $message = 'Please setup your <a href="setting/mail_setting">mail setting</a> to send mail.';
+        } elseif (!$lims_customer_data || !$lims_customer_data->email) {
+            $message = 'Customer doesnt have email!';
+        } else {
+            $mail_data['email'] = $lims_customer_data->email;
+            $mail_data['reference_no'] = $lims_quotation_data->reference_no;
+            $mail_data['total_qty'] = $lims_quotation_data->total_qty;
+            $mail_data['total_price'] = $lims_quotation_data->total_price;
+            $mail_data['order_tax'] = $lims_quotation_data->order_tax;
+            $mail_data['order_tax_rate'] = $lims_quotation_data->order_tax_rate;
+            $mail_data['order_discount'] = $lims_quotation_data->order_discount;
+            $mail_data['shipping_cost'] = $lims_quotation_data->shipping_cost;
+            $mail_data['grand_total'] = $lims_quotation_data->grand_total;
+
+            foreach ($lims_product_quotation_data as $key => $product_quotation_data) {
+                $lims_product_data = Product::find($product_quotation_data->product_id);
+                if ($product_quotation_data->variant_id) {
+                    $variant_data = Variant::find($product_quotation_data->variant_id);
+                    $mail_data['products'][$key] = ($lims_product_data->name ?? '') . ' [' . ($variant_data->name ?? '') . ']';
+                } else {
+                    $mail_data['products'][$key] = $lims_product_data->name ?? '';
+                }
+
+                if ($product_quotation_data->sale_unit_id) {
+                    $lims_unit_data = Unit::find($product_quotation_data->sale_unit_id);
+                    $mail_data['unit'][$key] = $lims_unit_data ? $lims_unit_data->unit_code : '';
+                } else {
+                    $mail_data['unit'][$key] = '';
+                }
+
+                $mail_data['qty'][$key] = $product_quotation_data->qty;
+                $mail_data['total'][$key] = $product_quotation_data->total;
+            }
+
+            $this->setMailInfo($mail_setting);
+            try {
+                Mail::to($mail_data['email'])->send(new QuotationDetails($mail_data));
+                $message = 'Mail sent successfully';
+            } catch (\Exception $e) {
+                $message = 'Please setup your <a href="setting/mail_setting">mail setting</a> to send mail.';
+            }
+        }
+
+        return redirect()->back()->with('message', $message);
     }
 
     public function deleteBySelection(Request $request)

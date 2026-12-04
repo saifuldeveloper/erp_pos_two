@@ -164,14 +164,42 @@ class UserService
      */
     public function updateUser($id, array $requestData): User
     {
+        $user = $this->userRepository->findOrFail($id);
         $data = $requestData;
+
         if (!isset($data['is_active'])) {
             $data['is_active'] = false;
         }
-        $data['phone'] = $data['phone_number'] ?? ($data['phone'] ?? null);
 
-        $user = $this->userRepository->findOrFail($id);
+        if (!empty($data['password'])) {
+            $data['password'] = bcrypt($data['password']);
+        } else {
+            unset($data['password']);
+        }
+
+        $data['phone'] = $data['phone_number'] ?? ($data['phone'] ?? $user->phone);
+
         $user->update($data);
+
+        return $user;
+    }
+
+    /**
+     * Update authenticated user's own profile details without altering status or role.
+     *
+     * @param int|string $id
+     * @param array $requestData
+     * @return User
+     */
+    public function updateProfile($id, array $requestData): User
+    {
+        $user = $this->userRepository->findOrFail($id);
+        $user->update([
+            'name'         => $requestData['name'],
+            'email'        => $requestData['email'],
+            'phone'        => $requestData['phone'],
+            'company_name' => $requestData['company_name'] ?? null,
+        ]);
 
         return $user;
     }

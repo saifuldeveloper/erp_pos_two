@@ -28,9 +28,18 @@ class UpdateColorRequest extends FormRequest
                 'required',
                 'string',
                 'max:255',
+                'not_regex:/[\x{0980}-\x{09FF}]/u',
                 Rule::unique('colors', 'name')->ignore($this->color_id),
             ],
-            'code'     => ['nullable', 'string', 'max:255'],
+            'code'     => ['nullable', 'string', 'max:255', 'not_regex:/[\x{0980}-\x{09FF}]/u'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'name.not_regex' => 'Bangla text is not allowed in color name. Please enter in English.',
+            'code.not_regex' => 'Bangla text is not allowed in color code. Please enter in English.',
         ];
     }
 }

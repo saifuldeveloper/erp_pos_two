@@ -470,20 +470,26 @@ class SaleService
         $lims_warehouse_list = Warehouse::where('is_active', true)->get();
         $lims_biller_list = Biller::where('is_active', true)->get();
         $lims_tax_list = Tax::where('is_active', true)->get();
-        $lims_sale_data = Sale::findOrFail($id);
-        $lims_product_sale_data = Product_Sale::where('sale_id', $id)->get();
+        $lims_sale_data = Sale::with('coupon')->findOrFail($id);
+        $lims_product_sale_data = Product_Sale::with(['product.productVariants', 'productBatch'])->where('sale_id', $id)->get();
+        $currency_exchange_rate = $lims_sale_data->exchange_rate ?: 1;
         $custom_fields = CustomField::where('belongs_to', 'sale')->get();
         $currency_list = Currency::where('is_active', true)->get();
+        $all_units = Unit::where('is_active', true)->get();
+        $all_taxes = $lims_tax_list;
 
         return compact(
             'currency_list',
+            'currency_exchange_rate',
             'lims_customer_list',
             'lims_warehouse_list',
             'lims_biller_list',
             'lims_tax_list',
             'lims_sale_data',
             'lims_product_sale_data',
-            'custom_fields'
+            'custom_fields',
+            'all_units',
+            'all_taxes'
         );
     }
 

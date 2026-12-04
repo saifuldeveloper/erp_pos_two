@@ -605,4 +605,171 @@ class TransferService
             return true;
         });
     }
+
+    /**
+     * Import transfer from CSV wrapped in DB transaction.
+     *
+     * @param UploadedFile $upload
+     * @param array $data
+     * @param UploadedFile|null $document
+     * @return Transfer
+     */
+    public function importTransferFromCsv(UploadedFile $upload, array $data, ?UploadedFile $document = null): Transfer
+    {
+        $ext = strtolower(pathinfo($upload->getClientOriginalName(), PATHINFO_EXTENSION));
+        if ($ext !== 'csv') {
+            throw new \Exception('Please upload a CSV file');
+        }
+
+        $fileHandle = fopen($upload->getRealPath(), 'r');
+        if ($fileHandle === false) {
+            throw new \Exception('Unable to open uploaded CSV file');
+        }
+
+        $products = [];
+        $units = [];
+        $taxes = [];
+        $qty = [];
+        $cost = [];
+
+        try {
+            $i = 0;
+            while (($currentLine = fgetcsv($fileHandle)) !== false) {
+                if ($currentLine && $i > 0) {
+                    $product = Product::where('code', $currentLine[0])->first();
+                    if (!$product) {
+                        throw new \Exception('Product does not exist!');
+                    }
+
+                    $unit = Unit::where('unit_code', $currentLine[2])->first();
+                    if (!$unit) {
+                        throw new \Exception('Purchase unit does not exist!');
+                    }
+
+                    if (strtolower($currentLine[4]) !== 'no tax') {
+                        $tax = Tax::where('name', $currentLine[4])->first();
+                        if (!$tax) {
+                            throw new \Exception('Tax name does not exist!');
+                        }
+                        $taxRate = (float) $tax->rate;
+                    } else {
+                        $taxRate = 0.0;
+                    }
+
+                    $products[] = $product;
+                    $units[] = $unit;
+                    $taxes[] = $taxRate;
+                    $qty[] = (float) $currentLine[1];
+                    $cost[] = (float) $currentLine[3];
+                }
+                $i++;
+            }
+        } finally {
+            fclose($fileHandle);
+        }
+
+        if (empty($products)) {
+            throw new \Exception('CSV file contains no transfer items');
+        }
+
+        return DB::transaction(function () use ($data, $document, $products, $units, $taxes, $qty, $cost) {
+            $data['reference_no'] = 'tr-' . date('Ymd') . '-' . date('his');
+            $data['user_id'] = Auth::id();
+            $data['shipping_cost'] = (float) ($data['shipping_cost'] ?? 0);
+
+            if ($document) {
+                $docExt = strtolower($document->getClientOriginalExtension());
+                if (!in_array($docExt, ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'csv', 'docx', 'xlsx', 'txt'], true)) {
+                    throw new \Exception('Invalid document file extension');
+                }
+                $documentName = $data['reference_no'] . '.' . $docExt;
+                $document->move('public/documents/transfer', $documentName);
+                $data['document'] = $documentName;
+            }
+
+            $transfer = Transfer::create($data);
+            $decimal = (int) config('decimal', 2);
+
+            $totalQty = 0.0;
+            $totalTax = 0.0;
+            $totalCost = 0.0;
+
+            foreach ($products as $key => $product) {
+                $taxRate = $taxes[$key];
+                if ($product->tax_method == 1) {
+                    $netUnitCost = $cost[$key];
+                    $productTax = $netUnitCost * ($taxRate / 100) * $qty[$key];
+                    $total = ($netUnitCost * $qty[$key]) + $productTax;
+                } else {
+                    $netUnitCost = (100 / (100 + $taxRate)) * $cost[$key];
+                    $productTax = ($cost[$key] - $netUnitCost) * $qty[$key];
+                    $total = $cost[$key] * $qty[$key];
+                }
+
+                $status = (int) ($data['status'] ?? 1);
+                if ($status === 1 || $status === 3) {
+                    $unit = $units[$key];
+                    if ($unit->operator === '*') {
+                        $quantity = $qty[$key] * $unit->operation_value;
+                    } elseif ($unit->operator === '/') {
+                        $quantity = $qty[$key] / $unit->operation_value;
+                    } else {
+                        $quantity = $qty[$key];
+                    }
+
+                    $fromWarehouse = Product_Warehouse::where([
+                        ['product_id', $product->id],
+                        ['warehouse_id', $data['from_warehouse_id']],
+                    ])->first();
+                    if (!$fromWarehouse) {
+                        throw new \Exception("Product '{$product->code}' has no stock record in source warehouse.");
+                    }
+                    $fromWarehouse->qty -= $quantity;
+                    $fromWarehouse->save();
+
+                    if ($status === 1) {
+                        $toWarehouse = Product_Warehouse::where([
+                            ['product_id', $product->id],
+                            ['warehouse_id', $data['to_warehouse_id']],
+                        ])->first();
+
+                        if ($toWarehouse) {
+                            $toWarehouse->qty += $quantity;
+                            $toWarehouse->save();
+                        } else {
+                            $toWarehouse = new Product_Warehouse();
+                            $toWarehouse->product_id = $product->id;
+                            $toWarehouse->warehouse_id = $data['to_warehouse_id'];
+                            $toWarehouse->qty = $quantity;
+                            $toWarehouse->save();
+                        }
+                    }
+                }
+
+                $productTransfer = new ProductTransfer();
+                $productTransfer->transfer_id = $transfer->id;
+                $productTransfer->product_id = $product->id;
+                $productTransfer->qty = $qty[$key];
+                $productTransfer->purchase_unit_id = $units[$key]->id;
+                $productTransfer->net_unit_cost = number_format((float) $netUnitCost, $decimal, '.', '');
+                $productTransfer->tax_rate = $taxRate;
+                $productTransfer->tax = number_format((float) $productTax, $decimal, '.', '');
+                $productTransfer->total = number_format((float) $total, $decimal, '.', '');
+                $productTransfer->save();
+
+                $totalQty += $qty[$key];
+                $totalTax += (float) number_format((float) $productTax, $decimal, '.', '');
+                $totalCost += (float) number_format((float) $total, $decimal, '.', '');
+            }
+
+            $transfer->item = count($products);
+            $transfer->total_qty = $totalQty;
+            $transfer->total_tax = $totalTax;
+            $transfer->total_cost = $totalCost;
+            $transfer->grand_total = $totalCost + $data['shipping_cost'];
+            $transfer->save();
+
+            return $transfer;
+        });
+    }
 }

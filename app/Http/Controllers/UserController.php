@@ -62,6 +62,10 @@ class UserController extends Controller
     public function edit($id)
     {
         $formData = $this->userService->getEditFormData($id);
+        if (Auth::user()->role_id > 2 && $formData['lims_user_data']->role_id <= 2) {
+            return redirect('user')->with('not_permitted', 'Sorry! You are not allowed to edit an Admin user');
+        }
+
         return view('backend.user.edit', $formData);
     }
 
@@ -70,55 +74,87 @@ class UserController extends Controller
         $targetUser = User::findOrFail($id);
         $data = $request->all();
 
-        // Security Guardrail: Non-admin users (role_id > 2) cannot change their own role or assign Admin/Owner roles (role_id <= 2)
+        // Security Guardrail: Non-admin users (role_id > 2) cannot edit Admin/Owner users, change their own role, or assign Admin/Owner roles (role_id <= 2)
         if (Auth::user()->role_id > 2) {
-            if (Auth::id() == $id || (isset($data['role_id']) && $data['role_id'] <= 2)) {
+            if ($targetUser->role_id <= 2) {
+                return redirect('user')->with('not_permitted', 'Sorry! You are not allowed to edit an Admin user');
+            }
+            if (Auth::id() == $id) {
+                $data['role_id'] = $targetUser->role_id;
+                $data['is_active'] = $targetUser->is_active;
+            } elseif (isset($data['role_id']) && $data['role_id'] <= 2) {
                 $data['role_id'] = $targetUser->role_id;
             }
         }
 
         $this->userService->updateUser($id, $data);
 
-        return redirect('user')->with('message2', 'Data updated successfullly');
+        return redirect('user')->with('message2', 'Data updated successfully');
     }
 
     public function profile($id)
     {
-        $lims_user_data = User::find($id);
+        if ((int) $id !== Auth::id()) {
+            return redirect()->route('user.profile', Auth::id())
+                ->with('not_permitted', 'Sorry! You are not allowed to access another user profile.');
+        }
+
+        $lims_user_data = User::findOrFail($id);
         return view('backend.user.profile', compact('lims_user_data'));
     }
 
     public function profileUpdate(Request $request, $id)
     {
+        if ((int) $id !== Auth::id()) {
+            return redirect()->route('user.profile', Auth::id())
+                ->with('not_permitted', 'Sorry! You are not allowed to update another user profile.');
+        }
+
         $this->validate($request, [
             'name' => [
+                'required',
+                'string',
                 'max:255',
                 Rule::unique('users')->ignore($id)->where(function ($query) {
                     return $query->where('is_deleted', false);
                 }),
             ],
             'email' => [
+                'required',
                 'email',
                 'max:255',
                 Rule::unique('users')->ignore($id)->where(function ($query) {
                     return $query->where('is_deleted', false);
                 }),
             ],
+            'phone'        => ['required', 'string', 'max:255'],
+            'company_name' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $this->userService->updateUser($id, $request->all());
+        $this->userService->updateProfile($id, $request->only(['name', 'email', 'phone', 'company_name']));
 
-        return redirect()->back()->with('message3', 'Data updated successfullly');
+        return redirect()->back()->with('message3', 'Data updated successfully');
     }
 
     public function changePassword(Request $request, $id)
     {
-        $success = $this->userService->changePassword($id, $request->all());
-        if ($success) {
-            return redirect('user')->with('message2', 'Password changed successfully');
+        if ((int) $id !== Auth::id()) {
+            return redirect()->route('user.profile', Auth::id())
+                ->with('not_permitted', 'Sorry! You are not allowed to change another user password.');
         }
 
-        return redirect('user')->with('message4', "Current Password doesn't match");
+        $this->validate($request, [
+            'current_pass' => ['required', 'string'],
+            'new_pass'     => ['required', 'string', 'min:4'],
+            'confirm_pass' => ['required', 'string', 'same:new_pass'],
+        ]);
+
+        $success = $this->userService->changePassword($id, $request->only(['current_pass', 'new_pass']));
+        if ($success) {
+            return redirect()->back()->with('message3', 'Password changed successfully');
+        }
+
+        return redirect()->back()->with('message1', "Current Password doesn't match");
     }
 
     public function deleteBySelection(Request $request)

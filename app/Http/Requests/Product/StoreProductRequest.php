@@ -4,6 +4,7 @@ namespace App\Http\Requests\Product;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreProductRequest extends FormRequest
 {
@@ -42,6 +43,38 @@ class StoreProductRequest extends FormRequest
             'image'             => ['nullable'],
             'file'              => ['nullable'],
             'color_images'      => ['nullable'],
+        ];
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                if (!$this->boolean('is_variant')) {
+                    return;
+                }
+
+                $containsBangla = function ($value) use (&$containsBangla): bool {
+                    if (is_array($value)) {
+                        foreach ($value as $item) {
+                            if ($containsBangla($item)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+
+                    return is_string($value) && preg_match('/[\x{0980}-\x{09FF}]/u', $value) === 1;
+                };
+
+                if ($containsBangla($this->input('variant_option', []))) {
+                    $validator->errors()->add('variant_option', 'Bangla text is not allowed in variant option.');
+                }
+
+                if ($containsBangla($this->input('variant_value', [])) || $containsBangla($this->input('variant_name', []))) {
+                    $validator->errors()->add('variant_value', 'Bangla text is not allowed in Size or Color.');
+                }
+            },
         ];
     }
 }

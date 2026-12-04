@@ -688,7 +688,7 @@ class ProductService
             ->get();
         $lims_unit_list = $this->unitRepository->getActiveUnits();
         $lims_tax_list = Tax::where('is_active', true)->get();
-        $lims_product_data = Product::where('id', $id)->first();
+        $lims_product_data = Product::findOrFail($id);
 
         if ($lims_product_data->variant_option) {
             $lims_product_data->variant_option = json_decode($lims_product_data->variant_option);

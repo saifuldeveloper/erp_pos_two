@@ -123,7 +123,13 @@ class Product extends Model
 
     public function colors()
     {
-        $colors = isset($this->variant_value[0]) ? explode(',', $this->variant_value[0]) : [];
+        $variantValues = is_string($this->variant_value)
+            ? json_decode($this->variant_value, true)
+            : $this->variant_value;
+        $colors = isset($variantValues[0]) && is_string($variantValues[0])
+            ? array_filter(array_map('trim', explode(',', $variantValues[0])))
+            : [];
+
         return Color::whereIn('name', $colors)->get();
     }
 

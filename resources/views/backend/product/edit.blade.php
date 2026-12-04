@@ -540,6 +540,7 @@
                                                                     </option>
                                                                 @endforeach
                                                             </select>
+                                                            <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                                                         </div>
                                                     @else
                                                         <div class="col-md-6 form-group mt-2">
@@ -548,6 +549,7 @@
                                                                 class="type-variant variant-val form-control variant-field"
                                                                 value="{{ $lims_product_data->variant_value[$key] }}"
                                                                 readonly>
+                                                            <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                                                         </div>
                                                     @endif
                                                 @endforeach
@@ -564,6 +566,7 @@
                                                     <label>{{ trans('file.Value') }} *</label>
                                                     <input type="text" name="variant_value[]"
                                                         class="type-variant form-control variant-field">
+                                                    <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                                                 </div>
                                             </div>
                                         @endif
@@ -795,7 +798,23 @@
         });
 
         $(document).on('change', '#color', function() {
-            $('#color').addTag($('#color').val());
+            var purchaseCount = parseInt("{{ $lims_product_data->productPurchases->count() }}");
+            var lockedColors = @json($lims_product_colors);
+            var selectedColors = $(this).val() || [];
+            var hasNewBanglaColor = selectedColors.some(function(c) {
+                return hasBanglaText(c) && !(purchaseCount > 0 && lockedColors.indexOf(c) !== -1);
+            });
+            if (hasNewBanglaColor) {
+                var cleanColors = selectedColors.filter(function(c) {
+                    return !hasBanglaText(c) || (purchaseCount > 0 && lockedColors.indexOf(c) !== -1);
+                });
+                $(this).val(cleanColors).selectpicker('refresh');
+                $(this).closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                showNoBanglaWarning('Color');
+            } else {
+                $(this).closest('.form-group').find('.bangla-warning-msg').addClass('d-none');
+            }
+            $('#color').addTag($(this).val());
         });
 
         (function($) {
@@ -823,6 +842,13 @@
 
                     value = jQuery.trim(value);
                     if (id != 'color') {
+                        if (options.callback !== false && hasBanglaText(value)) {
+                            $('#' + id + '_tag').val('');
+                            $('#' + id + '_tag').addClass('error');
+                            $('#' + id).closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                            showNoBanglaWarning('Size');
+                            return false;
+                        }
                         if ((inputSettings[id].unique && $(this).tagExist(value)) || !_validateTag(value,
                                 inputSettings[id], tagslist, delimiter[id])) {
                             $('#' + id + '_tag').addClass('error');
@@ -1135,8 +1161,29 @@
                         $(this).data('pasted', true);
                     });
 
+                    $(data.fake_input).on('compositionend', data, function() {
+                        var val = $(this).val() || '';
+                        if (hasBanglaText(val)) {
+                            $(this).val(stripBanglaText(val));
+                            $(this).closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                            showNoBanglaWarning('Size');
+                        }
+                    });
+
                     // If a user pastes the text check if it shouldn't be splitted into tags
                     $(data.fake_input).on('input', data, function(event) {
+                        var rawVal = $(event.data.fake_input).val() || '';
+                        if (hasBanglaText(rawVal)) {
+                            $(event.data.fake_input).val(stripBanglaText(rawVal));
+                            $(this).closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                            showNoBanglaWarning('Size');
+                            if (!$(this).data('pasted')) {
+                                return;
+                            }
+                        } else if (rawVal.trim() !== '') {
+                            $(this).closest('.form-group').find('.bangla-warning-msg').addClass('d-none');
+                        }
+
                         if (!$(this).data('pasted')) return;
 
                         $(this).data('pasted', false);
@@ -1624,6 +1671,18 @@
                     return false;
                 }
             }
+            if ($("#is-variant").is(":checked")) {
+                var hasBanglaOptionOrTag = false;
+                $('input[name="variant_option[]"], .tag-input').each(function() {
+                    if (hasBanglaText($(this).val())) {
+                        hasBanglaOptionOrTag = true;
+                    }
+                });
+                if (hasBanglaOptionOrTag) {
+                    showNoBanglaWarning('Size / Color');
+                    return false;
+                }
+            }
             $("input[name='price']").prop('disabled', false);
             return true;
         }
@@ -1707,13 +1766,16 @@
                                     location.href = redirectUrl;
                                 },
                                 error: function(response) {
-                                    //console.log(response);
-                                    if (response.responseJSON.errors.name) {
-                                        $("#name-error").text(response.responseJSON.errors
-                                            .name);
-                                    } else if (response.responseJSON.errors.code) {
-                                        $("#code-error").text(response.responseJSON.errors
-                                            .code);
+                                    var errors = (response.responseJSON && response.responseJSON.errors) ? response.responseJSON.errors : {};
+                                    if (errors.name) {
+                                        $("#name-error").text(errors.name);
+                                    } else if (errors.code) {
+                                        $("#code-error").text(errors.code);
+                                    } else {
+                                        var firstKey = Object.keys(errors)[0];
+                                        if (firstKey && errors[firstKey] && errors[firstKey][0]) {
+                                            showModalAlert(errors[firstKey][0], 'error');
+                                        }
                                     }
                                 },
                             });
@@ -1781,12 +1843,33 @@
             }
         });
 
+        $(document).on('input compositionend keyup', '#variant-input-section .bs-searchbox input', function() {
+            var val = $(this).val() || '';
+            if (hasBanglaText(val)) {
+                $(this).val(stripBanglaText(val));
+                $(this).closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                showNoBanglaWarning('Color');
+            }
+        });
+
+        $(document).on('input compositionend keyup', 'input[name="variant_option[]"]', function() {
+            var val = $(this).val() || '';
+            if (hasBanglaText(val)) {
+                $(this).val(stripBanglaText(val));
+                showNoBanglaWarning('Variant Option');
+            }
+        });
+
         $(document).on('keyup', function() {
             var activeElementId = $(document.activeElement).attr('id');
             var tag_input = document.getElementsByClassName('tag-input');
             var lastTagsInput = tag_input[tag_input.length - 1];
-            if (activeElementId == lastTagsInput.id) {
+            if (lastTagsInput && activeElementId == lastTagsInput.id) {
                 var lastTag = $(lastTagsInput).val();
+                if (hasBanglaText(lastTag)) {
+                    $(lastTagsInput).closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                    showNoBanglaWarning('Size');
+                }
                 $(lastTagsInput).val(lastTag.replace(/[^0-9]/g, ''));
             }
         });

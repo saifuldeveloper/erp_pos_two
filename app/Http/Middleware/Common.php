@@ -25,7 +25,10 @@ class Common
             $expiry_date = date("Y-m-d", strtotime($general_setting->expiry_date));
             if ($todayDate > $expiry_date) {
                 auth()->logout();
-                return redirect()->route('contactForRenewal');
+                if (\Illuminate\Support\Facades\Route::has('contactForRenewal')) {
+                    return redirect()->route('contactForRenewal');
+                }
+                return redirect()->route('login')->with('error', 'Subscription expired. Please contact for renewal.');
             }
         }
 

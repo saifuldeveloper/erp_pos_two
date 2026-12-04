@@ -28,7 +28,7 @@ class PurchaseController extends Controller
         $this->purchaseService = $purchaseService;
         $this->purchaseRepository = $purchaseRepository;
         $this->middleware('check_permission:purchases-index')->only(['index']);
-        $this->middleware('check_permission:purchases-add')->only(['create', 'store', 'purchaseByCsv']);
+        $this->middleware('check_permission:purchases-add')->only(['create', 'store', 'purchaseByCsv', 'importPurchase']);
         $this->middleware('check_permission:purchases-edit')->only(['edit', 'update']);
         $this->middleware('check_permission:purchases-delete')->only(['destroy', 'deleteBySelection']);
         $this->middleware('check_permission:purchase-payment-delete')->only(['deletePayment']);
@@ -228,5 +228,26 @@ class PurchaseController extends Controller
         $lims_tax_list = Tax::where('is_active', true)->get();
 
         return view('backend.purchase.import', compact('lims_supplier_list', 'lims_warehouse_list', 'lims_tax_list'));
+    }
+
+    public function importPurchase(Request $request)
+    {
+        $request->validate([
+            'file' => 'required|file',
+            'warehouse_id' => 'required',
+            'document' => 'nullable|file|mimes:jpg,jpeg,png,gif,pdf,csv,docx,xlsx,txt',
+        ]);
+
+        try {
+            $this->purchaseService->importPurchaseFromCsv(
+                $request->file('file'),
+                $request->except('file'),
+                $request->file('document')
+            );
+
+            return redirect('purchases')->with('message', 'Purchase imported successfully');
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('message', $e->getMessage());
+        }
     }
 }

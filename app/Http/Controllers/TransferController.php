@@ -26,7 +26,7 @@ class TransferController extends Controller
         $this->transferService = $transferService;
         $this->transferRepository = $transferRepository;
         $this->middleware('check_permission:transfers-index')->only(['index', 'transferData', 'productTransferData']);
-        $this->middleware('check_permission:transfers-add')->only(['create', 'store', 'transferByCsv']);
+        $this->middleware('check_permission:transfers-add')->only(['create', 'store', 'transferByCsv', 'importTransfer']);
         $this->middleware('check_permission:transfers-edit')->only(['edit', 'update']);
         $this->middleware('check_permission:transfers-delete')->only(['destroy', 'deleteBySelection']);
     }
@@ -294,5 +294,27 @@ class TransferController extends Controller
     {
         $lims_warehouse_list = Warehouse::where('is_active', true)->get();
         return view('backend.transfer.import', compact('lims_warehouse_list'));
+    }
+
+    public function importTransfer(Request $request)
+    {
+        $request->validate([
+            'file' => 'required|file',
+            'from_warehouse_id' => 'required',
+            'to_warehouse_id' => 'required',
+            'document' => 'nullable|file|mimes:jpg,jpeg,png,gif,pdf,csv,docx,xlsx,txt',
+        ]);
+
+        try {
+            $this->transferService->importTransferFromCsv(
+                $request->file('file'),
+                $request->except('file'),
+                $request->file('document')
+            );
+
+            return redirect('transfers')->with('message', 'Transfer imported successfully');
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('not_permitted', $e->getMessage());
+        }
     }
 }

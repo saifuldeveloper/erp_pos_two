@@ -22,8 +22,16 @@ class StoreColorRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255', 'unique:colors,name'],
-            'code' => ['nullable', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255', 'not_regex:/[\x{0980}-\x{09FF}]/u', 'unique:colors,name'],
+            'code' => ['nullable', 'string', 'max:255', 'not_regex:/[\x{0980}-\x{09FF}]/u'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'name.not_regex' => 'Bangla text is not allowed in color name. Please enter in English.',
+            'code.not_regex' => 'Bangla text is not allowed in color code. Please enter in English.',
         ];
     }
 }

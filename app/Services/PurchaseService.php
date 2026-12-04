@@ -1131,4 +1131,178 @@ class PurchaseService
             return true;
         });
     }
+
+    /**
+     * Import purchase from CSV wrapped in DB transaction.
+     *
+     * @param UploadedFile $upload
+     * @param array $data
+     * @param UploadedFile|null $document
+     * @return Purchase
+     */
+    public function importPurchaseFromCsv(UploadedFile $upload, array $data, ?UploadedFile $document = null): Purchase
+    {
+        $ext = strtolower(pathinfo($upload->getClientOriginalName(), PATHINFO_EXTENSION));
+        if ($ext !== 'csv') {
+            throw new \Exception('Please upload a CSV file');
+        }
+
+        $fileHandle = fopen($upload->getRealPath(), 'r');
+        if ($fileHandle === false) {
+            throw new \Exception('Unable to open uploaded CSV file');
+        }
+
+        $products = [];
+        $units = [];
+        $taxes = [];
+        $qty = [];
+        $cost = [];
+        $discount = [];
+
+        try {
+            $i = 0;
+            while (($currentLine = fgetcsv($fileHandle)) !== false) {
+                if ($currentLine && $i > 0) {
+                    $product = Product::where([
+                        ['code', $currentLine[0]],
+                        ['is_active', true],
+                    ])->first();
+                    if (!$product) {
+                        throw new \Exception('Product with this code ' . $currentLine[0] . ' does not exist!');
+                    }
+
+                    $unit = Unit::where('unit_code', $currentLine[2])->first();
+                    if (!$unit) {
+                        throw new \Exception('Purchase unit does not exist!');
+                    }
+
+                    if (strtolower($currentLine[5]) !== 'no tax') {
+                        $tax = Tax::where('name', $currentLine[5])->first();
+                        if (!$tax) {
+                            throw new \Exception('Tax name does not exist!');
+                        }
+                        $taxRate = (float) $tax->rate;
+                    } else {
+                        $taxRate = 0.0;
+                    }
+
+                    $products[] = $product;
+                    $units[] = $unit;
+                    $taxes[] = $taxRate;
+                    $qty[] = (float) $currentLine[1];
+                    $cost[] = (float) $currentLine[3];
+                    $discount[] = (float) $currentLine[4];
+                }
+                $i++;
+            }
+        } finally {
+            fclose($fileHandle);
+        }
+
+        if (empty($products)) {
+            throw new \Exception('CSV file contains no purchase items');
+        }
+
+        return DB::transaction(function () use ($data, $document, $products, $units, $taxes, $qty, $cost, $discount) {
+            $data['reference_no'] = 'pr-' . date('Ymd') . '-' . date('his');
+            $data['user_id'] = Auth::id();
+            $data['shipping_cost'] = (float) ($data['shipping_cost'] ?? 0);
+            $data['order_discount'] = (float) ($data['order_discount'] ?? 0);
+            $data['order_tax_rate'] = (float) ($data['order_tax_rate'] ?? 0);
+            $data['paid_amount'] = (float) ($data['paid_amount'] ?? 0);
+
+            if ($document) {
+                $docExt = strtolower($document->getClientOriginalExtension());
+                if (!in_array($docExt, ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'csv', 'docx', 'xlsx', 'txt'], true)) {
+                    throw new \Exception('Invalid document file extension');
+                }
+                $documentName = date('Ymdhis');
+                $documentName = !config('database.connections.saas_landlord')
+                    ? $documentName . '.' . $docExt
+                    : $this->getTenantId() . '_' . $documentName . '.' . $docExt;
+                $document->move('public/documents/purchase', $documentName);
+                $data['document'] = $documentName;
+            }
+
+            $purchase = Purchase::create($data);
+            $decimal = (int) config('decimal', 2);
+
+            $totalQty = 0.0;
+            $totalDiscount = 0.0;
+            $totalTax = 0.0;
+            $totalCost = 0.0;
+
+            foreach ($products as $key => $product) {
+                $taxRate = $taxes[$key];
+                if ($product->tax_method == 1) {
+                    $netUnitCost = $cost[$key] - $discount[$key];
+                    $productTax = $netUnitCost * ($taxRate / 100) * $qty[$key];
+                    $total = ($netUnitCost * $qty[$key]) + $productTax;
+                } else {
+                    $netUnitCost = (100 / (100 + $taxRate)) * ($cost[$key] - $discount[$key]);
+                    $productTax = ($cost[$key] - $discount[$key] - $netUnitCost) * $qty[$key];
+                    $total = ($cost[$key] - $discount[$key]) * $qty[$key];
+                }
+
+                if (($data['status'] ?? null) == 1) {
+                    $unit = $units[$key];
+                    if ($unit->operator === '*') {
+                        $quantity = $qty[$key] * $unit->operation_value;
+                    } elseif ($unit->operator === '/') {
+                        $quantity = $qty[$key] / $unit->operation_value;
+                    } else {
+                        $quantity = $qty[$key];
+                    }
+
+                    $product->qty += $quantity;
+                    $product->save();
+
+                    $productWarehouse = Product_Warehouse::where([
+                        ['product_id', $product->id],
+                        ['warehouse_id', $data['warehouse_id']],
+                    ])->first();
+
+                    if ($productWarehouse) {
+                        $productWarehouse->qty += $quantity;
+                        $productWarehouse->save();
+                    } else {
+                        $productWarehouse = new Product_Warehouse();
+                        $productWarehouse->product_id = $product->id;
+                        $productWarehouse->warehouse_id = $data['warehouse_id'];
+                        $productWarehouse->qty = $quantity;
+                        $productWarehouse->save();
+                    }
+                }
+
+                $productPurchase = new ProductPurchase();
+                $productPurchase->purchase_id = $purchase->id;
+                $productPurchase->product_id = $product->id;
+                $productPurchase->qty = $qty[$key];
+                $productPurchase->recieved = (($data['status'] ?? null) == 1) ? $qty[$key] : 0;
+                $productPurchase->purchase_unit_id = $units[$key]->id;
+                $productPurchase->net_unit_cost = number_format((float) $netUnitCost, $decimal, '.', '');
+                $productPurchase->discount = $discount[$key] * $qty[$key];
+                $productPurchase->tax_rate = $taxRate;
+                $productPurchase->tax = number_format((float) $productTax, $decimal, '.', '');
+                $productPurchase->total = number_format((float) $total, $decimal, '.', '');
+                $productPurchase->save();
+
+                $totalQty += $qty[$key];
+                $totalDiscount += $discount[$key] * $qty[$key];
+                $totalTax += (float) number_format((float) $productTax, $decimal, '.', '');
+                $totalCost += (float) number_format((float) $total, $decimal, '.', '');
+            }
+
+            $purchase->item = count($products);
+            $purchase->total_qty = $totalQty;
+            $purchase->total_discount = $totalDiscount;
+            $purchase->total_tax = $totalTax;
+            $purchase->total_cost = $totalCost;
+            $purchase->order_tax = ($totalCost - $data['order_discount']) * ($data['order_tax_rate'] / 100);
+            $purchase->grand_total = ($totalCost + $purchase->order_tax + $data['shipping_cost']) - $data['order_discount'];
+            $purchase->save();
+
+            return $purchase;
+        });
+    }
 }

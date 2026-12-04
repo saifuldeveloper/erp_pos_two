@@ -33,6 +33,11 @@
                                                 <button id="genbutton" type="button" class="btn btn-default">{{trans('file.Generate')}}</button>
                                             </div>
                                         </div>
+                                        @if($errors->has('password'))
+                                        <span class="text-danger">
+                                            <strong>{{ $errors->first('password') }}</strong>
+                                        </span>
+                                        @endif
                                     </div>
                                     <div class="form-group mt-3">
                                         <label><strong>{{trans('file.Email')}} *</strong></label>

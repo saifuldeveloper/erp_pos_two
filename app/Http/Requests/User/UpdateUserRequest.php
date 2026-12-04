@@ -40,6 +40,7 @@ class UpdateUserRequest extends FormRequest
                     return $query->where('is_deleted', false);
                 }),
             ],
+            'password'     => ['nullable', 'string', 'min:4'],
             'role_id'      => ['nullable'],
             'phone'        => ['nullable', 'string', 'max:255'],
             'phone_number' => ['nullable', 'string', 'max:255'],

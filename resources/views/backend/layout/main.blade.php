@@ -898,6 +898,24 @@
                 alert(message);
             }
         }
+
+        var _lastBanglaWarningTime = 0;
+        function hasBanglaText(value) {
+            return /[\u0980-\u09FF]/.test(value || '');
+        }
+        function stripBanglaText(value) {
+            return (value || '').replace(/[\u0980-\u09FF]+/g, '');
+        }
+        function showNoBanglaWarning(fieldLabel) {
+            var now = Date.now();
+            if (now - _lastBanglaWarningTime < 600) {
+                return;
+            }
+            _lastBanglaWarningTime = now;
+            var label = fieldLabel ? ('<strong>' + fieldLabel + '</strong>: ') : '';
+            var msg = label + 'Bangla text is not allowed! Please enter in English.<br><small class="text-muted">বাংলা লেখা অনুমোদিত নয়। অনুগ্রহ করে ইংরেজিতে লিখুন।</small>';
+            showModalAlert(msg, 'warning');
+        }
     </script>
     @stack('scripts')
     <script>

@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\User;
 use App\Services\DeliveryService;
+use App\Services\PathaoService;
 use App\Traits\MailInfo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,7 +28,7 @@ class DeliveryController extends Controller
     public function __construct(DeliveryService $deliveryService)
     {
         $this->deliveryService = $deliveryService;
-        $this->middleware('check_permission:delivery')->only(['index', 'create', 'store', 'productDeliveryData', 'sendMail', 'edit', 'update']);
+        $this->middleware('check_permission:delivery')->only(['index', 'create', 'store', 'productDeliveryData', 'sendMail', 'edit', 'update', 'invoice', 'sendCourier']);
     }
 
     public function index()
@@ -133,6 +134,94 @@ class DeliveryController extends Controller
 
         $this->deliveryService->deleteDelivery($id);
 
-        return redirect('delivery')->with('not_permitted', 'Delivery deleted successfully');
+        return redirect('delivery')->with('message', 'Delivery deleted successfully');
+    }
+
+    public function invoice($id)
+    {
+        $delivery = Delivery::with(['sale.customer', 'courier'])->findOrFail($id);
+        $sale = $delivery->sale;
+        $customer = $sale?->customer;
+
+        return view('backend.delivery.delivary_invoice', compact('delivery', 'customer', 'sale'));
+    }
+
+    public function sendCourier(Request $request, $id)
+    {
+        $delivery = Delivery::with(['sale.customer', 'courier'])->findOrFail($id);
+        $courier = $delivery->courier;
+
+        if (!$courier || $courier->name !== 'Pathao') {
+            $message = 'Pathao courier not found';
+            if ($request->wantsJson()) {
+                return response()->json(['error' => $message], 404);
+            }
+            return redirect('delivery')->with('not_permitted', $message);
+        }
+
+        $sale = $delivery->sale;
+        $customer = $sale?->customer;
+        if (!$sale || !$customer) {
+            $message = 'Related sale or customer not found for this delivery';
+            if ($request->wantsJson()) {
+                return response()->json(['error' => $message], 404);
+            }
+            return redirect('delivery')->with('not_permitted', $message);
+        }
+
+        $credentials = [
+            'store_id' => $courier->store_id,
+            'client_id' => $courier->client_id,
+            'client_secret' => $courier->client_secret,
+            'username' => $courier->username,
+            'password' => $courier->password,
+        ];
+
+        try {
+            $pathao = new PathaoService($credentials);
+            $city = $pathao->getCityIdByName($customer->city);
+            $cityId = $city['city_id'] ?? null;
+            $orderData = [
+                'store_id' => (int) $credentials['store_id'],
+                'merchant_order_id' => $sale->reference_no,
+                'recipient_name' => $customer->name,
+                'recipient_phone' => $customer->phone_number,
+                'recipient_address' => $delivery->address,
+                'delivery_type' => 48,
+                'item_type' => 2,
+                'special_instruction' => $delivery->note,
+                'item_quantity' => (int) $sale->total_qty,
+                'item_weight' => 0.5,
+                'item_description' => 'Shoes items',
+                'amount_to_collect' => (int) $sale->grand_total,
+            ];
+
+            if (!empty($cityId)) {
+                $orderData['recipient_city'] = (int) $cityId;
+            }
+
+            $response = $pathao->sendOrder($orderData);
+
+            $delivery->update([
+                'courier_status' => '3',
+                'courier_tracking_id' => $response['data']['consignment_id'] ?? null,
+            ]);
+
+            $message = 'Courier sent successfully';
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'status' => 'sent',
+                    'tracking_id' => $delivery->courier_tracking_id,
+                    'message' => $message,
+                ]);
+            }
+            return redirect('delivery')->with('message', $message);
+        } catch (\Throwable $e) {
+            $message = 'Courier send failed: ' . $e->getMessage();
+            if ($request->wantsJson()) {
+                return response()->json(['error' => $message], 500);
+            }
+            return redirect('delivery')->with('not_permitted', $message);
+        }
     }
 }

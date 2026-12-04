@@ -91,7 +91,12 @@ class AccountService
     {
         $account = $this->accountRepository->findOrFail($id);
         $data = $requestData;
-        $data['total_balance'] = $data['initial_balance'] ?? 0;
+        if (array_key_exists('initial_balance', $data)) {
+            $newInitialBalance = (float) ($data['initial_balance'] ?? 0);
+            $oldInitialBalance = (float) ($account->initial_balance ?? 0);
+            $data['initial_balance'] = $newInitialBalance;
+            $data['total_balance'] = (float) ($account->total_balance ?? 0) + ($newInitialBalance - $oldInitialBalance);
+        }
 
         $account->update($data);
 

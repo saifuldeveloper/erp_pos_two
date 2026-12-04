@@ -97,11 +97,13 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label>{{ trans('file.Name') }} *</label>
-                        {{ Form::text('name', null, ['required' => 'required', 'class' => 'form-control']) }}
+                        {{ Form::text('name', null, ['required' => 'required', 'class' => 'form-control color-no-bangla', 'data-field-label' => 'Color Name']) }}
+                        <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                     </div>
                     <div class="form-group">
                         <label>{{ trans('file.Code') }} (Optional)</label>
-                        {{ Form::text('code', null, ['class' => 'form-control']) }}
+                        {{ Form::text('code', null, ['class' => 'form-control color-no-bangla', 'data-field-label' => 'Color Code']) }}
+                        <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                     </div>
                     <input type="submit" value="{{ trans('file.submit') }}" class="btn btn-primary">
                 </div>
@@ -124,11 +126,13 @@
                     <input type="hidden" name="color_id">
                     <div class="form-group">
                         <label>{{ trans('file.Name') }} *</label>
-                        {{ Form::text('name', null, ['required' => 'required', 'class' => 'form-control']) }}
+                        {{ Form::text('name', null, ['required' => 'required', 'class' => 'form-control color-no-bangla', 'data-field-label' => 'Color Name']) }}
+                        <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                     </div>
                     <div class="form-group">
                         <label>{{ trans('file.Code') }}</label>
-                        {{ Form::text('code', null, ['class' => 'form-control']) }}
+                        {{ Form::text('code', null, ['class' => 'form-control color-no-bangla', 'data-field-label' => 'Color Code']) }}
+                        <div class="text-danger small bangla-warning-msg d-none mt-1">Bangla text is not allowed! Please enter in English.</div>
                     </div>
                     <input type="submit" value="{{ trans('file.submit') }}" class="btn btn-primary">
                 </div>
@@ -161,6 +165,50 @@
         }
 
         $(document).ready(function() {
+            function enforceNoBanglaOnColorInput($input) {
+                var val = $input.val() || '';
+                if (hasBanglaText(val)) {
+                    $input.val(stripBanglaText(val));
+                    $input.closest('.form-group').find('.bangla-warning-msg').removeClass('d-none');
+                    showNoBanglaWarning($input.data('field-label') || 'Color');
+                    return true;
+                }
+                return false;
+            }
+
+            $(document).on('input compositionend keyup', '.color-no-bangla', function() {
+                var $input = $(this);
+                if (!enforceNoBanglaOnColorInput($input) && ($input.val() || '').trim() !== '') {
+                    $input.closest('.form-group').find('.bangla-warning-msg').addClass('d-none');
+                }
+            });
+
+            $(document).on('paste', '.color-no-bangla', function() {
+                var $input = $(this);
+                setTimeout(function() {
+                    enforceNoBanglaOnColorInput($input);
+                }, 0);
+            });
+
+            $('#createModal, #editModal').on('show.bs.modal', function() {
+                $(this).find('.bangla-warning-msg').addClass('d-none');
+            });
+
+            $('#createModal form, #editModal form').on('submit', function(e) {
+                var hasError = false;
+                $(this).find('.color-no-bangla').each(function() {
+                    if (enforceNoBanglaOnColorInput($(this))) {
+                        hasError = true;
+                        $(this).focus();
+                        return false;
+                    }
+                });
+                if (hasError) {
+                    e.preventDefault();
+                    return false;
+                }
+            });
+
             $(document).on('click', '.open-EditColorDialog', function() {
                 var url = "color/"
                 var id = $(this).data('id').toString();

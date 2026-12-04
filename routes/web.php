@@ -135,7 +135,7 @@ Route::group(['middleware' => ['common', 'auth', 'active']], function () {
 
     Route::controller(HomeController::class)->group(function () {
         Route::get('/', 'index');
-        Route::get('/dashboard', 'dashboard');
+        Route::get('/dashboard', 'dashboard')->name('dashboard');
         Route::get('/yearly-best-selling-price', 'yearlyBestSellingPrice');
         Route::get('/yearly-best-selling-qty', 'yearlyBestSellingQty');
         Route::get('/monthly-best-selling-qty', 'monthlyBestSellingQty');
@@ -336,9 +336,9 @@ Route::group(['middleware' => ['common', 'auth', 'active']], function () {
             Route::get('{id}/edit', 'edit');
             Route::post('update', 'update')->name('delivery.update');
             Route::post('deletebyselection', 'deleteBySelection');
-            Route::post('delete/{id}', 'delete')->name('delivery.delete');
-            Route::get('delivery/invoice/{id}', 'invoice')->name('delivery.invoice');
-            Route::post('send/courier/{id}', 'sendCourier')  ->name('delivery.send.courier');
+            Route::post('delete/{id}', 'destroy')->name('delivery.delete');
+            Route::get('invoice/{id}', 'invoice')->name('delivery.invoice');
+            Route::post('send/courier/{id}', 'sendCourier')->name('delivery.send.courier');
         });
     });
 
