@@ -1158,7 +1158,10 @@ class ProductService
 
                 foreach ($variantNames as $key => $variantName) {
                     $variant = Variant::firstOrCreate(['name' => $variantName]);
-                    $itemCode = !empty($data['itemcode']) ? $itemCodes[$key] : $variantName . '-' . $data['code'];
+                    $rawAutoItemCode = $data['code'] . $variantName;
+                    $cleanAutoItemCode = preg_replace('/[^A-Za-z0-9]/', '', $rawAutoItemCode);
+                    $autoItemCode = $cleanAutoItemCode !== '' ? $cleanAutoItemCode : str_replace(['/', '-', ' '], '', $rawAutoItemCode);
+                    $itemCode = !empty($data['itemcode']) ? $itemCodes[$key] : $autoItemCode;
                     $additionalCost = !empty($data['additionalcost']) ? $additionalCosts[$key] : 0;
                     $additionalPrice = !empty($data['additionalprice']) ? $additionalPrices[$key] : 0;
 

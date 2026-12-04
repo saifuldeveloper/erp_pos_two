@@ -740,7 +740,8 @@
                     var newBody = $("<tbody>");
                     for (i = 0; i < combinations.length; i++) {
                         var variant_name = combinations[i];
-                        var item_code = variant_name + '-' + $("#code").val();
+                        var raw_item_code = ($("#code").val() || '') + variant_name;
+                        var item_code = raw_item_code.replace(/[^A-Za-z0-9]/g, '') || raw_item_code.replace(/[\/\-\s]/g, '');
                         var newRow = $("<tr>");
                         var cols = '';
                         cols += '<td class="variant-name">' + variant_name +

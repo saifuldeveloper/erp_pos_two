@@ -400,33 +400,94 @@ class AvijatryController extends Controller
         }
     }
 
+    /**
+     * Build standard alphanumeric item_code (e.g. A8e16Maroon37) from product code, color, and size.
+     */
+    private function buildVariantItemCode(string $productCode, string $colorName, string $sizeName): string
+    {
+        $raw = $productCode . $colorName . $sizeName;
+        $clean = preg_replace('/[^A-Za-z0-9]/', '', $raw);
+
+        return $clean !== '' ? $clean : str_replace(['/', '-', ' '], '', $raw);
+    }
+
+    /**
+     * Find an existing ProductVariant by (product_id, variant_id) or legacy/new item_code without altering its item_code.
+     */
+    private function findExistingProductVariant(Product $product, string $colorName, string $sizeName): ?ProductVariant
+    {
+        $variantName = $colorName . '/' . $sizeName;
+        $variant = Variant::where('name', $variantName)->first();
+
+        if ($variant) {
+            $byVariant = ProductVariant::where('product_id', $product->id)
+                ->where('variant_id', $variant->id)
+                ->first();
+            if ($byVariant) {
+                return $byVariant;
+            }
+        }
+
+        $newItemCode = $this->buildVariantItemCode((string) $product->code, $colorName, $sizeName);
+        $legacyItemCode = $variantName . '-' . $product->code;
+
+        return ProductVariant::where('product_id', $product->id)
+            ->whereIn('item_code', [$newItemCode, $legacyItemCode])
+            ->first();
+    }
+
+    /**
+     * Resolve an existing ProductVariant (keeping its existing item_code) or create a new one with the standard item_code.
+     */
+    private function resolveOrCreateProductVariant(Product $product, string $colorName, string $sizeName, float $initialQty = 0): ProductVariant
+    {
+        $variantName = $colorName . '/' . $sizeName;
+        $variant = Variant::where('name', $variantName)->first();
+        if (!$variant) {
+            $variant = new Variant();
+            $variant->name = $variantName;
+            $variant->save();
+        }
+
+        $productVariant = ProductVariant::where('product_id', $product->id)
+            ->where('variant_id', $variant->id)
+            ->first();
+
+        if (!$productVariant) {
+            $newItemCode = $this->buildVariantItemCode((string) $product->code, $colorName, $sizeName);
+            $legacyItemCode = $variantName . '-' . $product->code;
+            $productVariant = ProductVariant::where('product_id', $product->id)
+                ->whereIn('item_code', [$newItemCode, $legacyItemCode])
+                ->first();
+        }
+
+        if ($productVariant) {
+            return $productVariant;
+        }
+
+        $newItemCode = $this->buildVariantItemCode((string) $product->code, $colorName, $sizeName);
+        $lastVariant = $product->productVariants()->orderByDesc('position')->first();
+
+        $productVariant = new ProductVariant();
+        $productVariant->product_id = $product->id;
+        $productVariant->variant_id = $variant->id;
+        $productVariant->position = $lastVariant ? $lastVariant->position + 1 : 1;
+        $productVariant->item_code = $newItemCode;
+        $productVariant->qty = $initialQty;
+        $productVariant->save();
+
+        return $productVariant;
+    }
+
     public function variantStore($shoeToSize, $received_qty, $previous_received_qty, $color, $product)
     {
         $colorName = is_array($color) ? ($color['name'] ?? 'Standard') : (string)$color;
         $sizeName = $shoeToSize['size']['name'] ?? '';
-        $variantFullName = $colorName . '/' . $sizeName;
-
-        $variant = Variant::where('name', $variantFullName)->first();
-        if (!$variant) {
-            $variant = new Variant();
-            $variant->name = $variantFullName;
-            $variant->save();
-        }
-
-        $itemCode = $variantFullName . '-' . $product->code;
-        $productVariant = ProductVariant::where('item_code', $itemCode)->first();
         $recQty = (float)($received_qty[$sizeName] ?? 0);
 
-        if ($productVariant) {
+        $productVariant = $this->resolveOrCreateProductVariant($product, $colorName, $sizeName, $recQty);
+        if (!$productVariant->wasRecentlyCreated) {
             $productVariant->qty = max(0, ($productVariant->qty ?? 0) - (float)$previous_received_qty) + $recQty;
-            $productVariant->save();
-        } else {
-            $productVariant = new ProductVariant();
-            $productVariant->product_id = $product->id;
-            $productVariant->variant_id = $variant->id;
-            $productVariant->position = $product->productVariants->last() ? $product->productVariants->last()->position + 1 : 1;
-            $productVariant->item_code = $itemCode;
-            $productVariant->qty = $recQty;
             $productVariant->save();
         }
 
@@ -499,8 +560,7 @@ class AvijatryController extends Controller
             if (!empty($entrySizes)) {
                 foreach ($entrySizes as $shoeToSize) {
                     $sizeName = $shoeToSize['size']['name'] ?? '';
-                    $itemCode = $colorName . '/' . $sizeName . '-' . $product->code;
-                    $productVariant = ProductVariant::where('item_code', $itemCode)->first();
+                    $productVariant = $this->findExistingProductVariant($product, $colorName, $sizeName);
 
                     $previous_received_qty = 0;
                     if ($productVariant) {
@@ -524,24 +584,7 @@ class AvijatryController extends Controller
 
             // C. Update Product_Warehouse
             foreach ($receivedQtyArr as $key => $received_qty) {
-                $itemCode = $colorName . '/' . $key . '-' . $product->code;
-                $productVariant = ProductVariant::where('item_code', $itemCode)->first();
-                if (!$productVariant) {
-                    $variantName = $colorName . '/' . $key;
-                    $variant = Variant::where('name', $variantName)->first();
-                    if (!$variant) {
-                        $variant = new Variant();
-                        $variant->name = $variantName;
-                        $variant->save();
-                    }
-                    $productVariant = new ProductVariant();
-                    $productVariant->product_id = $product->id;
-                    $productVariant->variant_id = $variant->id;
-                    $productVariant->position = $product->productVariants->last() ? $product->productVariants->last()->position + 1 : 1;
-                    $productVariant->item_code = $itemCode;
-                    $productVariant->qty = 0;
-                    $productVariant->save();
-                }
+                $productVariant = $this->resolveOrCreateProductVariant($product, $colorName, (string) $key, 0);
 
                 $productWarehouse = Product_Warehouse::where('product_id', $product->id)
                     ->where('warehouse_id', $warehouseId)
@@ -570,24 +613,7 @@ class AvijatryController extends Controller
 
             // D. Update ProductPurchase records (Sent qty vs Received qty)
             foreach ($sentQtyArr as $key => $sent_qty) {
-                $itemCode = $colorName . '/' . $key . '-' . $product->code;
-                $productVariant = ProductVariant::where('item_code', $itemCode)->first();
-                if (!$productVariant) {
-                    $variantName = $colorName . '/' . $key;
-                    $variant = Variant::where('name', $variantName)->first();
-                    if (!$variant) {
-                        $variant = new Variant();
-                        $variant->name = $variantName;
-                        $variant->save();
-                    }
-                    $productVariant = new ProductVariant();
-                    $productVariant->product_id = $product->id;
-                    $productVariant->variant_id = $variant->id;
-                    $productVariant->position = $product->productVariants->last() ? $product->productVariants->last()->position + 1 : 1;
-                    $productVariant->item_code = $itemCode;
-                    $productVariant->qty = 0;
-                    $productVariant->save();
-                }
+                $productVariant = $this->resolveOrCreateProductVariant($product, $colorName, (string) $key, 0);
 
                 $recQty = (float)($receivedQtyArr[$key] ?? 0);
 

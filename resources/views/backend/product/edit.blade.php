@@ -892,18 +892,17 @@
                     var rownumber = $('table.variant-list tbody tr:last').index();
                     if (rownumber > -1) {
                         oldCombinations = [];
+                        oldItemCodes = [];
                         oldAdditionalCost = [];
                         oldAdditionalPrice = [];
                         oldProductVariantId = [];
                         $(".variant-name").each(function(i) {
                             oldCombinations.push($(this).val());
-                            oldProductVariantId.push($(
-                                'table.variant-list tbody tr:nth-child(' + (i + 1) + ')'
-                            ).find('.product-variant-id').val());
-                            oldAdditionalCost.push($('table.variant-list tbody tr:nth-child(' +
-                                (i + 1) + ')').find('.additional-cost').val());
-                            oldAdditionalPrice.push($('table.variant-list tbody tr:nth-child(' +
-                                (i + 1) + ')').find('.additional-price').val());
+                            var row = $('table.variant-list tbody tr:nth-child(' + (i + 1) + ')');
+                            oldItemCodes.push(row.find('input[name="item_code[]"]').val());
+                            oldProductVariantId.push(row.find('.product-variant-id').val());
+                            oldAdditionalCost.push(row.find('.additional-cost').val());
+                            oldAdditionalPrice.push(row.find('.additional-price').val());
                         });
                     }
 
@@ -911,7 +910,10 @@
                     var newBody = $("<tbody>");
                     for (i = 0; i < combinations.length; i++) {
                         var variant_name = combinations[i];
-                        var item_code = variant_name + '-' + $("#code").val();
+                        oldIndex = oldCombinations.indexOf(combinations[i]);
+                        var raw_item_code = ($("#code").val() || '') + variant_name;
+                        var generated_item_code = raw_item_code.replace(/[^A-Za-z0-9]/g, '') || raw_item_code.replace(/[\/\-\s]/g, '');
+                        var item_code = (oldIndex >= 0 && oldItemCodes[oldIndex]) ? oldItemCodes[oldIndex] : generated_item_code;
                         var newRow = $("<tr>");
                         var cols = '';
                         cols += '<td>' + variant_name +
@@ -921,7 +923,6 @@
                             '<td><input type="text" class="form-control item-code" name="item_code[]" value="' +
                             item_code + '" /></td>';
                         //checking if this variant already exist in the variant table
-                        oldIndex = oldCombinations.indexOf(combinations[i]);
                         if (oldIndex >= 0) {
                             cols +=
                                 '<td><input type="number" class="form-control additional-cost" name="additional_cost[]" value="' +
