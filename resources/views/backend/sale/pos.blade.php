@@ -2606,10 +2606,10 @@ function productSearch(data) {
                 window.product_code.push(data[1]);
                 window.product_name.push(data[0]);
                 window.product_qty.push(globalStock);
-                window.product_type.push('standard');
+                window.product_type.push(data[19] || 'standard');
                 window.product_id.push(data[9]);
-                window.product_list.push(null);
-                window.qty_list.push(null);
+                window.product_list.push(data[20] !== undefined ? data[20] : null);
+                window.qty_list.push(data[21] !== undefined ? data[21] : null);
                 window.product_warehouse_price.push(data[16]);
                 window.batch_no.push(null);
                 window.product_batch_id.push(null);
@@ -2640,7 +2640,7 @@ function productSearch(data) {
                         var qty = parseFloat(pre_qty) + 1;
                         $('table.order-list tbody tr:nth-child(' + (rowindex + 1) + ') .qty').val(qty);
                         pos = window.product_code.indexOf(data[1]);
-                        if(!data[11] && product_warehouse_price[pos]) {
+                        if(!data[11] && !(parseFloat(data[17]) > 0) && product_warehouse_price[pos]) {
                             product_price[rowindex] = parseFloat(product_warehouse_price[pos] * currency['exchange_rate']) + parseFloat(product_warehouse_price[pos] * currency['exchange_rate'] * customer_group_rate);
                         }
                         else{
@@ -2702,7 +2702,7 @@ function addNewProduct(data){
 
     rowindex = newRow.index();
 
-    if(!data[11] && product_warehouse_price[pos]) {
+    if(!data[11] && !(parseFloat(data[17]) > 0) && product_warehouse_price[pos]) {
         product_price.splice(rowindex, 0, parseFloat(product_warehouse_price[pos] * currency['exchange_rate']) + parseFloat(product_warehouse_price[pos] * currency['exchange_rate'] * customer_group_rate));
     }
     else {
@@ -2731,8 +2731,6 @@ function addNewProduct(data){
     localStorageTempUnitName.splice(rowindex, 0, data[6]);
     localStorageSaleUnitOperator.splice(rowindex, 0, data[7]);
     localStorageSaleUnitOperationValue.splice(rowindex, 0, data[8]);
-    localStorageNetUnitPrice.splice(rowindex, 0, data[16]);
-    localStorageProductDiscount.splice(rowindex, 0, data[17]);
     //put some dummy value
     localStorageNetUnitPrice.splice(rowindex, 0, '{{number_format(0, $general_setting->decimal, '.', '')}}');
     localStorageTaxValue.splice(rowindex, 0, '{{number_format(0, $general_setting->decimal, '.', '')}}');
@@ -2920,6 +2918,9 @@ function checkQuantity(sale_qty, flag) {
         product_type.push('standard');
         var row_product_id = $('table.order-list tbody tr:nth-child(' + (rowindex + 1) + ')').find('.product-id').val();
         product_id.push(row_product_id);
+        product_list.push(null);
+        qty_list.push(null);
+        product_warehouse_price.push(null);
         pos = product_code.length - 1;
     }
     var showQty = product_qty[pos];

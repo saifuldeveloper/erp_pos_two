@@ -314,7 +314,7 @@ class SaleController extends Controller
         $lims_product_warehouse_data = $baseQuery()
             ->whereNull('product_warehouse.variant_id')
             ->whereNull('product_warehouse.product_batch_id')
-            ->selectRaw('products.id as product_id, products.code, products.name, products.type, products.product_list, products.qty_list, products.is_embeded, SUM(product_warehouse.qty) as qty, MAX(CASE WHEN product_warehouse.warehouse_id = ' . $warehouse_id . ' THEN product_warehouse.price ELSE NULL END) as price')
+            ->selectRaw('products.id as product_id, products.code, products.name, products.type, products.product_list, products.qty_list, products.is_embeded, SUM(product_warehouse.qty) as qty, MAX(CASE WHEN products.is_diffPrice = 1 AND product_warehouse.warehouse_id = ' . $warehouse_id . ' THEN product_warehouse.price ELSE NULL END) as price')
             ->groupBy('products.id', 'products.code', 'products.name', 'products.type', 'products.product_list', 'products.qty_list', 'products.is_embeded')
             ->get();
 
@@ -323,7 +323,7 @@ class SaleController extends Controller
             ->leftJoin('product_batches', 'product_warehouse.product_batch_id', '=', 'product_batches.id')
             ->whereNull('product_warehouse.variant_id')
             ->whereNotNull('product_warehouse.product_batch_id')
-            ->selectRaw('products.id as product_id, products.code, products.name, products.type, products.product_list, products.qty_list, products.is_embeded, product_warehouse.product_batch_id, product_batches.batch_no, product_batches.expired_date, SUM(product_warehouse.qty) as qty, MAX(CASE WHEN product_warehouse.warehouse_id = ' . $warehouse_id . ' THEN product_warehouse.price ELSE NULL END) as price')
+            ->selectRaw('products.id as product_id, products.code, products.name, products.type, products.product_list, products.qty_list, products.is_embeded, product_warehouse.product_batch_id, product_batches.batch_no, product_batches.expired_date, SUM(product_warehouse.qty) as qty, MAX(CASE WHEN products.is_diffPrice = 1 AND product_warehouse.warehouse_id = ' . $warehouse_id . ' THEN product_warehouse.price ELSE NULL END) as price')
             ->groupBy('products.id', 'products.code', 'products.name', 'products.type', 'products.product_list', 'products.qty_list', 'products.is_embeded', 'product_warehouse.product_batch_id', 'product_batches.batch_no', 'product_batches.expired_date')
             ->get();
 
@@ -334,7 +334,7 @@ class SaleController extends Controller
                     ->on('product_warehouse.variant_id', '=', 'product_variants.variant_id');
             })
             ->whereNotNull('product_warehouse.variant_id')
-            ->selectRaw('products.id as product_id, products.code, products.name, products.type, products.product_list, products.qty_list, products.is_embeded, product_warehouse.variant_id, product_variants.item_code, product_variants.additional_price, SUM(product_warehouse.qty) as qty, MAX(CASE WHEN product_warehouse.warehouse_id = ' . $warehouse_id . ' THEN product_warehouse.price ELSE NULL END) as price')
+            ->selectRaw('products.id as product_id, products.code, products.name, products.type, products.product_list, products.qty_list, products.is_embeded, product_warehouse.variant_id, product_variants.item_code, product_variants.additional_price, SUM(product_warehouse.qty) as qty, MAX(CASE WHEN products.is_diffPrice = 1 AND product_warehouse.warehouse_id = ' . $warehouse_id . ' THEN product_warehouse.price ELSE NULL END) as price')
             ->groupBy('products.id', 'products.code', 'products.name', 'products.type', 'products.product_list', 'products.qty_list', 'products.is_embeded', 'product_warehouse.variant_id', 'product_variants.item_code', 'product_variants.additional_price')
             ->get();
 
@@ -393,7 +393,9 @@ class SaleController extends Controller
             $product_batch_id[] = null;
             $expired_date[] = null;
             $is_embeded[] = $product_warehouse->is_embeded;
-            $product_price[] = $product_warehouse->price + ($product_warehouse->additional_price ?? 0);
+            $product_price[] = $product_warehouse->price !== null
+                ? ($product_warehouse->price + ($product_warehouse->additional_price ?? 0))
+                : null;
         }
 
         $lims_product_data = Product::whereNotIn('type', [ProductType::STANDARD->value])->where('is_active', true)->select('id', 'name', 'code', 'type', 'qty', 'price', 'product_list', 'qty_list')->get();
@@ -680,6 +682,67 @@ class SaleController extends Controller
             }
         }
 
+        $warehouse_id = $request->warehouse_id ?? $request->input('warehouse_id');
+        $basePrice = (float) $lims_product_data->price;
+        if ($warehouse_id && $lims_product_data->is_diffPrice) {
+            $warehousePriceQuery = DB::table('product_warehouse')
+                ->where('product_id', $lims_product_data->id)
+                ->where('warehouse_id', $warehouse_id)
+                ->whereNotNull('price');
+            if ($lims_product_data->is_variant && $parent_variant_id) {
+                $warehousePriceQuery->where('variant_id', $parent_variant_id);
+            } else {
+                $warehousePriceQuery->whereNull('variant_id')->whereNull('product_batch_id');
+            }
+            $warehousePrice = $warehousePriceQuery->value('price');
+            if ($warehousePrice !== null) {
+                $basePrice = (float) $warehousePrice;
+            }
+        }
+        if ($lims_product_data->is_variant) {
+            $basePrice += (float) ($lims_product_data->additional_price ?? 0);
+        }
+
+        $todayDate = date('Y-m-d');
+        $qtyVal = (float) ($qty ?: 1);
+        $sellingPrice = $basePrice;
+        $no_discount = 1;
+
+        if ($customer_id) {
+            $all_discount = DB::table('discount_plan_customers')
+                ->join('discount_plans', 'discount_plans.id', '=', 'discount_plan_customers.discount_plan_id')
+                ->join('discount_plan_discounts', 'discount_plans.id', '=', 'discount_plan_discounts.discount_plan_id')
+                ->join('discounts', 'discounts.id', '=', 'discount_plan_discounts.discount_id')
+                ->where([
+                    ['discount_plans.is_active', true],
+                    ['discounts.is_active', true],
+                    ['discount_plan_customers.customer_id', $customer_id]
+                ])
+                ->select('discounts.*')
+                ->get();
+
+            foreach ($all_discount as $discount) {
+                $discount_product_list = explode(",", (string) $discount->product_list);
+                $days = explode(",", (string) $discount->days);
+
+                if (($discount->applicable_for == 'All' || in_array($lims_product_data->id, $discount_product_list))
+                    && ($todayDate >= $discount->valid_from && $todayDate <= $discount->valid_till && in_array(date('D'), $days) && $qtyVal >= $discount->minimum_qty && $qtyVal <= $discount->maximum_qty)
+                ) {
+                    if ($discount->type == 'flat') {
+                        $sellingPrice = $basePrice - $discount->value;
+                    } elseif ($discount->type == 'percentage') {
+                        $sellingPrice = $basePrice - ($basePrice * ($discount->value / 100));
+                    }
+                    $no_discount = 0;
+                    break;
+                }
+            }
+        }
+
+        if ($lims_product_data->promotion && $todayDate <= $lims_product_data->last_date && $lims_product_data->promotion_price !== null && $no_discount) {
+            $sellingPrice = (float) $lims_product_data->promotion_price;
+        }
+
         $product[] = $lims_product_data->name;
         if ($parent_variant_id) {
             $product[] = $lims_product_data->item_code;
@@ -687,11 +750,7 @@ class SaleController extends Controller
             $product[] = $lims_product_data->code;
         }
 
-        if ($lims_product_data->is_variant) {
-            $product[] = $lims_product_data->price + ($lims_product_data->additional_price ?? 0);
-        } else {
-            $product[] = $lims_product_data->price;
-        }
+        $product[] = $sellingPrice;
 
         if ($lims_product_data->tax_id) {
             $tax = Tax::find($lims_product_data->tax_id);
@@ -743,10 +802,12 @@ class SaleController extends Controller
             $stock = (float) ($lims_product_data->qty ?? 0);
         }
 
-        $product[] = $lims_product_data->cost;
-        $product[] = $lims_product_data->product_list;
+        $product[] = $basePrice;
+        $product[] = max(0, $basePrice - $sellingPrice);
         $product[] = $stock;
         $product[] = $lims_product_data->type;
+        $product[] = $lims_product_data->product_list;
+        $product[] = $lims_product_data->qty_list;
 
         return $product;
     }
