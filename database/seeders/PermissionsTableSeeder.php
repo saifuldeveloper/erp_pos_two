@@ -135,6 +135,7 @@ class PermissionsTableSeeder extends Seeder
             'returns-index',
             'revenue_profit_summary',
             'reward_point_setting',
+            'role-permission',
             'salary-report',
             'sale-payment-add',
             'sale-payment-delete',

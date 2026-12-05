@@ -42,9 +42,10 @@ class RoleService
     {
         $data = $requestData;
         $data['is_active'] = true;
+        $data['guard_name'] = $data['guard_name'] ?? 'web';
 
         $role = $this->roleRepository->create($data);
-        SpatieRole::firstOrCreate(['name' => $data['name']]);
+        SpatieRole::firstOrCreate(['name' => $data['name'], 'guard_name' => $data['guard_name']]);
 
         return $role;
     }
@@ -58,7 +59,12 @@ class RoleService
     public function getRolePermissionsData($id): array
     {
         $lims_role_data = $this->roleRepository->findOrFail($id);
-        $spatieRole = SpatieRole::findByName($lims_role_data->name);
+        if ($lims_role_data->guard_name !== 'web') {
+            $lims_role_data->guard_name = 'web';
+            $lims_role_data->save();
+        }
+
+        $spatieRole = SpatieRole::findById($lims_role_data->id, 'web');
         $permissions = $spatieRole ? $spatieRole->permissions : [];
 
         $all_permission = [];

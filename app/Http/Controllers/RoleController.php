@@ -140,20 +140,33 @@ class RoleController extends Controller
         }
 
         $lims_role_data = Roles::findOrFail($request['role_id']);
-        $role = Role::firstOrCreate(['name' => $lims_role_data->name, 'guard_name' => 'web']);
-        $allPermissions = Permission::all();
+        if ($lims_role_data->guard_name !== 'web') {
+            $lims_role_data->guard_name = 'web';
+            $lims_role_data->save();
+        }
+
+        $role = Role::findById($lims_role_data->id, 'web');
+        $existingPermissions = Permission::where('guard_name', 'web')->pluck('name')->flip();
 
         $permissionsToSync = [];
-        foreach ($allPermissions as $p) {
-            if ($request->has($p->name)) {
-                $permissionsToSync[] = $p->name;
+        foreach ($request->except(['_token', 'role_id']) as $permName => $value) {
+            if (!$value || !is_string($permName) || !preg_match('/^[a-zA-Z0-9_-]+$/', $permName)) {
+                continue;
             }
+
+            if (!$existingPermissions->has($permName)) {
+                Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']);
+                $existingPermissions->put($permName, true);
+            }
+
+            $permissionsToSync[] = $permName;
         }
 
         $role->syncPermissions($permissionsToSync);
         app()->make(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
-        \Illuminate\Support\Facades\Cache::forget('role_has_permissions_list_' . $request['role_id']);
-        \Illuminate\Support\Facades\Cache::forget('role_has_permissions_raw_' . $request['role_id']);
+        \Illuminate\Support\Facades\Cache::forget('role_obj_' . $lims_role_data->id);
+        \Illuminate\Support\Facades\Cache::forget('role_has_permissions_list_' . $lims_role_data->id);
+        \Illuminate\Support\Facades\Cache::forget('role_has_permissions_raw_' . $lims_role_data->id);
         \Illuminate\Support\Facades\Cache::forget('all_permissions_list');
 
         return redirect('role')->with('message', 'Permission updated successfully');
